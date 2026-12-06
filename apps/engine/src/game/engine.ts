@@ -134,6 +134,7 @@ export class VaultEngine extends EventEmitter {
   private readonly repo: VaultRepository;
   private readonly tiers: Record<string, VaultTier>;
   private readonly now: () => number;
+  private readonly simOvertimeDurationSec: number;
   private settings: AdminSettings;
   private adapterMode: AdapterMode;
   private liveSlot: SlotState | null = null;
@@ -144,7 +145,7 @@ export class VaultEngine extends EventEmitter {
     repo: VaultRepository,
     tiers: Record<string, VaultTier>,
     settings: AdminSettings,
-    options?: { now?: () => number; adapterMode?: AdapterMode },
+    options?: { now?: () => number; adapterMode?: AdapterMode; simOvertimeDurationSec?: number },
   ) {
     super();
     this.repo = repo;
@@ -152,6 +153,11 @@ export class VaultEngine extends EventEmitter {
     this.settings = { ...settings };
     this.now = options?.now ?? (() => Date.now());
     this.adapterMode = options?.adapterMode ?? 'tiktok_connector';
+    this.simOvertimeDurationSec = options?.simOvertimeDurationSec ?? 15;
+  }
+
+  private getOvertimeDurationSec(slot: SlotState): number {
+    return slot.isSimulated ? this.simOvertimeDurationSec : this.settings.overtimeDurationSec;
   }
 
   private emitOverlay(event: OverlayDeltaEvent): void {
@@ -271,7 +277,7 @@ export class VaultEngine extends EventEmitter {
     if (slot.run.status === 'overtime') {
       const crackedMs = slot.run.crackedAt ? Date.parse(slot.run.crackedAt) : Number.NaN;
       const elapsedSec = Number.isNaN(crackedMs) ? 0 : Math.max(0, (nowMs - crackedMs) / 1000);
-      slot.overtimeLeftSec = Math.max(0, this.settings.overtimeDurationSec - elapsedSec);
+      slot.overtimeLeftSec = Math.max(0, this.getOvertimeDurationSec(slot) - elapsedSec);
       if (slot.overtimeLeftSec <= 0) {
         this.finalizeSlotVault(slot, nowMs);
       }
@@ -328,9 +334,14 @@ export class VaultEngine extends EventEmitter {
     }
     this.adapterMode = mode;
     if (mode === 'simulator') {
+      const alreadyExisted = this.sandboxSlot !== null;
       const sandbox = this.ensureSandboxSlot();
+      if (alreadyExisted) {
+        this.recoverSlotTimers(sandbox);
+      }
       sandbox.lastTickMs = this.now();
     } else if (this.liveSlot) {
+      this.recoverSlotTimers(this.liveSlot);
       this.liveSlot.lastTickMs = this.now();
     }
     this.emitOverlay({ type: 'snapshot', data: this.getOverlaySnapshot() });
@@ -484,7 +495,7 @@ export class VaultEngine extends EventEmitter {
       });
     }
     if (crackedNow) {
-      slot.overtimeLeftSec = this.settings.overtimeDurationSec;
+      slot.overtimeLeftSec = this.getOvertimeDurationSec(slot);
       slot.lastTickMs = occurredMs;
     }
 
@@ -583,7 +594,7 @@ export class VaultEngine extends EventEmitter {
     if (slot.run.status === 'overtime') {
       if (slot.run.crackedAt) {
         const elapsedSec = Math.max(0, (effectiveNowMs - Date.parse(slot.run.crackedAt)) / 1000);
-        slot.overtimeLeftSec = Math.max(0, this.settings.overtimeDurationSec - elapsedSec);
+        slot.overtimeLeftSec = Math.max(0, this.getOvertimeDurationSec(slot) - elapsedSec);
       } else {
         slot.overtimeLeftSec = Math.max(0, slot.overtimeLeftSec - dtSec);
       }
@@ -807,7 +818,13 @@ export class VaultEngine extends EventEmitter {
       }
     }
 
-    // Post-crash fallback when in-memory hit history was cleared on restart
+    // Post-crash durable lookup across active-phase gift_events (even if hitter also gifted in overtime)
+    const persisted = this.repo.getLastActivePhaseGiftExcluding(slot.run.id, mvp.handle);
+    if (persisted) {
+      return persisted;
+    }
+
+    // Defensive fallback if raiders exist without corresponding gift_events rows
     const crackedMs = slot.run.crackedAt ? Date.parse(slot.run.crackedAt) : Number.POSITIVE_INFINITY;
     const activeCandidates = slot.raiders
       .filter((r) => !isSameRaider(r, { handle: mvp.handle, tiktokUserId: mvp.tiktokUserId }))

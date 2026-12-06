@@ -109,6 +109,7 @@ export class VaultRepository {
   private readonly upsertRunStmt: StatementSync;
   private readonly selectLatestActiveRunStmt: StatementSync;
   private readonly selectRaidersStmt: StatementSync;
+  private readonly selectLastActiveGiftExcludingStmt: StatementSync;
   private readonly selectNonSimVaultCodesStmt: StatementSync;
   private readonly findGiftConflictStmt: StatementSync;
   private readonly insertGiftStmt: StatementSync;
@@ -179,6 +180,16 @@ export class VaultRepository {
       FROM raider_totals
       WHERE vault_run_id = ?
       ORDER BY dmg DESC, first_reached_at ASC, handle ASC
+    `);
+
+    this.selectLastActiveGiftExcludingStmt = db.prepare(`
+      SELECT handle, tiktok_user_id, gift_name, total_coins
+      FROM gift_events
+      WHERE vault_run_id = ?
+        AND phase = 'active'
+        AND handle != ?
+      ORDER BY occurred_at DESC, rowid DESC
+      LIMIT 1
     `);
 
     this.selectNonSimVaultCodesStmt = db.prepare(`
@@ -374,6 +385,30 @@ export class VaultRepository {
     return {
       run,
       raiders: raiderRows.map(mapRaiderRow),
+    };
+  }
+
+  /**
+   * Load the latest active-phase gift event for `vaultRunId` excluding `excludeHandle`.
+   */
+  getLastActivePhaseGiftExcluding(
+    vaultRunId: string,
+    excludeHandle: string,
+  ): {
+    handle: string;
+    tiktokUserId: string;
+    giftName: string;
+    totalCoins: number;
+  } | null {
+    const row = this.selectLastActiveGiftExcludingStmt.get(vaultRunId, excludeHandle);
+    if (!row) {
+      return null;
+    }
+    return {
+      handle: String(row.handle),
+      tiktokUserId: String(row.tiktok_user_id),
+      giftName: String(row.gift_name),
+      totalCoins: Number(row.total_coins),
     };
   }
 

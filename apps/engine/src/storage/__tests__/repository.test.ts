@@ -612,4 +612,116 @@ describe('SQLite WAL Store & VaultRepository', () => {
     expect(repo.loadLatestActiveRun(false)?.run.damageDealt).toBe(50);
     expect(repo.countPendingOutbox()).toBe(0);
   });
+
+  it('returns the latest active-phase gift excluding a handle even if that raider also gifted in overtime', () => {
+    const db = openTrackedDb(':memory:');
+    const repo = new VaultRepository(db);
+
+    repo.saveRun(makeRun(), false);
+
+    expect(repo.getLastActivePhaseGiftExcluding('11111111-1111-4111-8111-111111111111', '@mvp')).toBeNull();
+
+    // Non-MVP hits in active phase
+    repo.recordGiftAtomically({
+      run: makeRun({ damageDealt: 500 }),
+      gift: makeGift({
+        id: 'g-active-1',
+        idempotencyKey: 'k-active-1',
+        tiktokUserId: 'uNonMvp',
+        handle: '@helper',
+        giftName: 'Money Gun',
+        unitCoins: 500,
+        deltaCount: 1,
+        totalCoins: 500,
+        phase: 'active',
+        occurredAt: '2026-12-06T10:01:00.000Z',
+      }),
+      raiderDelta: {
+        handle: '@helper',
+        tiktokUserId: 'uNonMvp',
+        dmg: 500,
+        hitAt: '2026-12-06T10:01:00.000Z',
+      },
+      enqueueSync: false,
+    });
+
+    // MVP cracks vault in active phase
+    repo.recordGiftAtomically({
+      run: makeRun({ status: 'overtime', damageDealt: 2600 }),
+      gift: makeGift({
+        id: 'g-active-2',
+        idempotencyKey: 'k-active-2',
+        tiktokUserId: 'uMvp',
+        handle: '@mvp',
+        giftName: 'Whale',
+        unitCoins: 2150,
+        deltaCount: 1,
+        totalCoins: 2150,
+        phase: 'active',
+        occurredAt: '2026-12-06T10:02:00.000Z',
+      }),
+      raiderDelta: {
+        handle: '@mvp',
+        tiktokUserId: 'uMvp',
+        dmg: 2150,
+        hitAt: '2026-12-06T10:02:00.000Z',
+      },
+      enqueueSync: false,
+    });
+
+    // Same non-MVP also gifts during overtime, plus an overtime-only raider gifts
+    repo.recordGiftAtomically({
+      run: makeRun({ status: 'overtime', damageDealt: 2600, overtimeCoins: 99 }),
+      gift: makeGift({
+        id: 'g-ot-1',
+        idempotencyKey: 'k-ot-1',
+        tiktokUserId: 'uNonMvp',
+        handle: '@helper',
+        giftName: 'Cap',
+        unitCoins: 99,
+        deltaCount: 1,
+        totalCoins: 99,
+        phase: 'overtime',
+        occurredAt: '2026-12-06T10:03:00.000Z',
+      }),
+      raiderDelta: {
+        handle: '@helper',
+        tiktokUserId: 'uNonMvp',
+        dmg: 99,
+        hitAt: '2026-12-06T10:03:00.000Z',
+      },
+      enqueueSync: false,
+    });
+    repo.recordGiftAtomically({
+      run: makeRun({ status: 'overtime', damageDealt: 2600, overtimeCoins: 199 }),
+      gift: makeGift({
+        id: 'g-ot-2',
+        idempotencyKey: 'k-ot-2',
+        tiktokUserId: 'uOtOnly',
+        handle: '@ot_only',
+        giftName: 'Rose',
+        unitCoins: 100,
+        deltaCount: 1,
+        totalCoins: 100,
+        phase: 'overtime',
+        occurredAt: '2026-12-06T10:04:00.000Z',
+      }),
+      raiderDelta: {
+        handle: '@ot_only',
+        tiktokUserId: 'uOtOnly',
+        dmg: 100,
+        hitAt: '2026-12-06T10:04:00.000Z',
+      },
+      enqueueSync: false,
+    });
+
+    expect(
+      repo.getLastActivePhaseGiftExcluding('11111111-1111-4111-8111-111111111111', '@mvp'),
+    ).toEqual({
+      handle: '@helper',
+      tiktokUserId: 'uNonMvp',
+      giftName: 'Money Gun',
+      totalCoins: 500,
+    });
+  });
 });

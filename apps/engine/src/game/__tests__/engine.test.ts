@@ -450,8 +450,9 @@ describe('VaultEngine', () => {
       }),
     );
     expect(engine.getOverlaySnapshot().phase).toBe('overtime');
+    expect(engine.getOverlaySnapshot().overtimeLeftSec).toBe(15);
 
-    nowMs += 10_000;
+    nowMs += 15_000;
     engine.tick(nowMs);
     expect(engine.getOverlaySnapshot().phase).toBe('celebrate');
 
@@ -664,5 +665,154 @@ describe('VaultEngine', () => {
     expect(snap3.vaultCode).toBe('VD-002');
     expect(snap3.phase).toBe('active');
     expect(snap3.damageDealt).toBe(0);
+  });
+
+  it('defaults simulator overtime to 15s while live uses 180s under DEFAULT_ADMIN_SETTINGS', () => {
+    const nowMs = Date.parse('2026-12-06T12:00:00.000Z');
+    const { repo } = createRepo();
+    const engine = new VaultEngine(repo, DEFAULT_TIERS, makeSettings(), { now: () => nowMs });
+    engine.hydrate();
+
+    // Crack live vault under DEFAULT_ADMIN_SETTINGS (180s)
+    engine.ingestGift(
+      makeGiftInput({ tiktokUserId: 'uLive', handle: '@live', unitCoins: 2600, occurredAt: new Date(nowMs) }),
+    );
+    expect(engine.getOverlaySnapshot().phase).toBe('overtime');
+    expect(engine.getOverlaySnapshot().overtimeLeftSec).toBe(180);
+
+    // Switch to simulator and crack sandbox vault under DEFAULT_ADMIN_SETTINGS (15s)
+    engine.setAdapterMode('simulator');
+    engine.applyAdminCommand(
+      makeCommand('simulate_gift', { handle: '@sim', giftName: 'Interstellar', unitCoins: 2600 }),
+    );
+    expect(engine.getOverlaySnapshot().phase).toBe('overtime');
+    expect(engine.getOverlaySnapshot().overtimeLeftSec).toBe(15);
+  });
+
+  it('recovers allowSameUserDoubleWin = false fallback after crash even when the non-MVP active hitter also gifted in overtime', () => {
+    const dbPath = createTempDbPath();
+    let nowMs = Date.parse('2026-12-06T12:00:00.000Z');
+
+    {
+      const db1 = openVaultDb(dbPath);
+      const repo1 = new VaultRepository(db1);
+      const engine1 = new VaultEngine(
+        repo1,
+        DEFAULT_TIERS,
+        makeSettings({ allowSameUserDoubleWin: false, overtimeDurationSec: 180 }),
+        { now: () => nowMs },
+      );
+      engine1.hydrate();
+
+      // Non-MVP @helper hits during active phase with Money Gun (500)
+      engine1.ingestGift(
+        makeGiftInput({
+          tiktokUserId: 'uHelper',
+          handle: '@helper',
+          giftName: 'Money Gun',
+          unitCoins: 500,
+          occurredAt: new Date(nowMs),
+        }),
+      );
+
+      // MVP @champ cracks vault in active phase (2150 -> total 2650 >= 2600)
+      nowMs += 1_000;
+      engine1.ingestGift(
+        makeGiftInput({
+          tiktokUserId: 'uChamp',
+          handle: '@champ',
+          giftName: 'Whale',
+          unitCoins: 2150,
+          occurredAt: new Date(nowMs),
+        }),
+      );
+
+      // @helper ALSO gifts during overtime, pushing @helper's lastHitAt past crackedAt!
+      nowMs += 5_000;
+      engine1.ingestGift(
+        makeGiftInput({
+          tiktokUserId: 'uHelper',
+          handle: '@helper',
+          giftName: 'Cap',
+          unitCoins: 99,
+          occurredAt: new Date(nowMs),
+        }),
+      );
+
+      db1.close();
+    }
+
+    // Advance past overtime and restart engine
+    nowMs += 185_000;
+    const { db: db2, repo: repo2 } = createRepo(dbPath);
+    const engine2 = new VaultEngine(
+      repo2,
+      DEFAULT_TIERS,
+      makeSettings({ allowSameUserDoubleWin: false, overtimeDurationSec: 180 }),
+      { now: () => nowMs },
+    );
+    engine2.hydrate();
+
+    const snap = engine2.getOverlaySnapshot();
+    expect(snap.phase).toBe('celebrate');
+    expect(snap.mvpHandle).toBe('@champ');
+    expect(snap.finalBlowHandle).toBe('@helper');
+    expect(snap.finalBlowGiftName).toBe('Money Gun');
+
+    const finalizedRun = engine2.getActiveRun(false);
+    expect(finalizedRun.finalBlowHandle).toBe('@helper');
+    expect(finalizedRun.finalBlowGiftName).toBe('Money Gun');
+    expect(finalizedRun.finalBlowCoins).toBe(500);
+
+    const payouts = db2
+      .prepare('SELECT role, winner_handle FROM winner_payouts ORDER BY role ASC')
+      .all();
+    expect(payouts).toEqual([
+      { role: 'final_blow', winner_handle: '@helper' },
+      { role: 'mvp', winner_handle: '@champ' },
+    ]);
+  });
+
+  it('reconciles elapsed live overtime immediately when switching back from simulator before emitting snapshot', () => {
+    let nowMs = Date.parse('2026-12-06T12:00:00.000Z');
+    const { db, repo } = createRepo();
+    const engine = new VaultEngine(
+      repo,
+      DEFAULT_TIERS,
+      makeSettings({ overtimeDurationSec: 30, celebrateDurationSec: 6 }),
+      { now: () => nowMs },
+    );
+    engine.hydrate();
+
+    // Crack live vault into overtime (30s)
+    engine.ingestGift(
+      makeGiftInput({ tiktokUserId: 'uLive', handle: '@live_champ', unitCoins: 2600, occurredAt: new Date(nowMs) }),
+    );
+    expect(engine.getOverlaySnapshot().phase).toBe('overtime');
+
+    // Switch to simulator while live overtime runs down
+    engine.setAdapterMode('simulator');
+
+    const events: OverlayDeltaEvent[] = [];
+    engine.on('overlay_event', (ev: OverlayDeltaEvent) => events.push(ev));
+
+    // Advance clock past live overtimeDurationSec (30s) while in simulator mode
+    nowMs += 35_000;
+
+    // Switching back to live must reconcile live overtime -> celebrate before emitting snapshot
+    engine.setAdapterMode('tiktok_connector');
+
+    const snapshotEvents = events.filter((e) => e.type === 'snapshot');
+    expect(snapshotEvents.length).toBeGreaterThanOrEqual(1);
+    const emittedSnap = snapshotEvents[snapshotEvents.length - 1];
+    if (emittedSnap.type === 'snapshot') {
+      expect(emittedSnap.data.isSimulated).toBe(false);
+      expect(emittedSnap.data.phase).toBe('celebrate');
+      expect(emittedSnap.data.mvpHandle).toBe('@live_champ');
+    }
+    expect(events.some((e) => e.type === 'vault_finalized')).toBe(true);
+    expect(
+      (db.prepare('SELECT COUNT(*) AS cnt FROM winner_payouts').get() as { cnt: number }).cnt,
+    ).toBe(2);
   });
 });
