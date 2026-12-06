@@ -13,6 +13,8 @@
     "dev:engine": "npm run dev --workspace=apps/engine",
     "start:engine": "npm run start --workspace=apps/engine",
     "build:engine": "npm run build --workspace=apps/engine",
+    "dev:admin": "npm run dev --workspace=apps/admin",
+    "build:admin": "npm run build --workspace=apps/admin",
     "start": "npm run start --workspace=apps/engine"
   },
   "devDependencies": {
