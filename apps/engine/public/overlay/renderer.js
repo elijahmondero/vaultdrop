@@ -287,8 +287,10 @@
       const handle = cleanHandle(r.handle);
       const existing = state.players.get(handle);
       const edgeAng = Math.random() * Math.PI * 2;
-      const firstReachedAtMs = Date.parse(r.firstReachedAt) || i;
-      const lastHitAtMs = Date.parse(r.lastHitAt) || 0;
+      const parsedFirstReached = Date.parse(r.firstReachedAt);
+      const firstReachedAtMs = Number.isNaN(parsedFirstReached) ? i : parsedFirstReached;
+      const parsedLastHit = Date.parse(r.lastHitAt);
+      const lastHitAtMs = Number.isNaN(parsedLastHit) ? 0 : parsedLastHit;
       nextPlayers.set(handle, {
         handle,
         dmg: Math.max(0, Number(r.dmg) || 0),
@@ -296,7 +298,7 @@
         renderX: existing ? existing.renderX : CX + Math.cos(edgeAng) * 150,
         renderY: existing ? existing.renderY : CY + Math.sin(edgeAng) * 135,
         firstReachedAtMs,
-        lastHit: existing ? existing.lastHit : lastHitAtMs,
+        lastHit: existing ? Math.max(existing.lastHit, lastHitAtMs) : lastHitAtMs,
         lunge: existing ? existing.lunge : 0,
       });
     }
@@ -310,7 +312,7 @@
     }
     const handle = cleanHandle(data.handle);
     const coins = Math.max(0, Number(data.totalCoins) || 0);
-    const nowPerf = performance.now();
+    const nowMs = Date.now();
 
     let p = state.players.get(handle);
     if (!p) {
@@ -321,8 +323,8 @@
         color: hashColor(handle),
         renderX: CX + Math.cos(edgeAng) * 150,
         renderY: CY + Math.sin(edgeAng) * 135,
-        firstReachedAtMs: Date.now(),
-        lastHit: nowPerf,
+        firstReachedAtMs: nowMs,
+        lastHit: nowMs,
         lunge: 0,
       };
       state.players.set(handle, p);
@@ -330,9 +332,9 @@
 
     p.dmg += coins;
     if (coins > 0) {
-      p.firstReachedAtMs = Date.now();
+      p.firstReachedAtMs = nowMs;
     }
-    p.lastHit = nowPerf;
+    p.lastHit = nowMs;
     p.lunge = 1;
 
     state.damageDealt = Math.max(0, Number(data.damageDealt) || 0);

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 import type { DatabaseSync } from 'node:sqlite';
 import WebSocket from 'ws';
 import {
@@ -499,6 +500,174 @@ describe('Engine Config & Local Loopback Overlay Server', () => {
       ws.close();
       await new Promise((r) => setTimeout(r, 30));
       expect(server.getClientCount()).toBe(0);
+    });
+
+    it('parses renderer.js cleanly and uses Date.now() epoch ms for outer-ring recency ordering after snapshots', () => {
+      const rendererPath = path.join(REAL_OVERLAY_DIR, 'renderer.js');
+      const rendererCode = fs.readFileSync(rendererPath, 'utf8');
+
+      // 1. Clean syntax & static time-domain assertions
+      expect(() => new vm.Script(rendererCode, { filename: 'renderer.js' })).not.toThrow();
+      expect(rendererCode).not.toMatch(/lastHit\s*[:=]\s*(?:nowPerf|performance\.now)/);
+      expect(rendererCode).toContain('Math.max(existing.lastHit, lastHitAtMs)');
+      expect(rendererCode).toMatch(/lastHit:\s*nowMs/);
+
+      // 2. Behavioral vm check: 21 pre-snapshot raiders at epoch ~1.79e12 + 1 post-snapshot gift_hit
+      const drawnLabels: string[] = [];
+      let rafCallback: ((ts: number) => void) | null = null;
+      let wsOnMessage: ((ev: { data: string }) => void) | null = null;
+
+      const fakeCtx = {
+        save() {},
+        restore() {},
+        translate() {},
+        fillRect() {},
+        beginPath() {},
+        moveTo() {},
+        lineTo() {},
+        arcTo() {},
+        closePath() {},
+        arc() {},
+        ellipse() {},
+        fill() {},
+        stroke() {},
+        measureText: (txt: string) => ({ width: txt.length * 6 }),
+        fillText(txt: string) {
+          drawnLabels.push(txt);
+        },
+        createLinearGradient: () => ({ addColorStop() {} }),
+        createRadialGradient: () => ({ addColorStop() {} }),
+      };
+
+      class FakeWebSocket {
+        static OPEN = 1;
+        readyState = 1;
+        addEventListener(type: string, cb: (ev: { data: string }) => void) {
+          if (type === 'message') wsOnMessage = cb;
+        }
+        close() {}
+      }
+
+      const fakeWindow = {
+        location: { protocol: 'http:', host: '127.0.0.1:4100' },
+        setTimeout: () => 1,
+        requestAnimationFrame: (cb: (ts: number) => void) => {
+          rafCallback = cb;
+          return 1;
+        },
+        VaultOverlaySfx: { playSfx() {} },
+      };
+
+      const context = vm.createContext({
+        window: fakeWindow,
+        document: {
+          getElementById: () => ({ getContext: () => fakeCtx }),
+        },
+        performance: { now: () => 5000 },
+        WebSocket: FakeWebSocket,
+        Date,
+        Math,
+        Map,
+        Set,
+        Array,
+        Number,
+        String,
+        Boolean,
+        JSON,
+      });
+
+      vm.runInContext(rendererCode, context);
+      expect(wsOnMessage).not.toBeNull();
+      expect(rafCallback).not.toBeNull();
+
+      // Build 21 pre-snapshot raiders (8 inner with higher dmg, 13 outer candidates at epoch ~now-120s)
+      const snapBaseMs = Date.now() - 120_000;
+      const preSnapshotRaiders = Array.from({ length: 21 }, (_, idx) => ({
+        handle: `@Pre${String(idx + 1).padStart(2, '0')}`,
+        tiktokUserId: `u-${idx + 1}`,
+        dmg: 2000 - idx * 50,
+        firstReachedAt: new Date(snapBaseMs).toISOString(),
+        lastHitAt: new Date(snapBaseMs + idx * 1000).toISOString(),
+      }));
+
+      const makeSnapshotEvent = (raiders: typeof preSnapshotRaiders) => ({
+        type: 'snapshot',
+        data: {
+          vaultRunId: 'run-1',
+          vaultCode: 'VD-001',
+          tierId: 'galaxy',
+          tierName: 'Galaxy Vault',
+          prizeName: 'Galaxy',
+          mvpCoins: 1000,
+          finalName: 'Cap',
+          finalCoins: 99,
+          skin: 'christmas',
+          phase: 'active',
+          isSimulated: false,
+          targetHp: 50000,
+          damageDealt: 1000,
+          overtimeCoins: 0,
+          overtimeLeftSec: 0,
+          celebrateLeftSec: 0,
+          likes: 0,
+          frenzyLeftSec: 0,
+          mvpHandle: '@Pre01',
+          finalBlowHandle: null,
+          finalBlowGiftName: null,
+          raiders,
+          verifiedTicker: [],
+          queuedTierId: null,
+          pausedForManualStart: false,
+        },
+      });
+
+      wsOnMessage!({ data: JSON.stringify(makeSnapshotEvent(preSnapshotRaiders)) });
+
+      // Post-snapshot low-damage raider must enter the 12-slot outer ring as most recently active
+      wsOnMessage!({
+        data: JSON.stringify({
+          type: 'gift_hit',
+          data: {
+            vaultRunId: 'run-1',
+            handle: '@LateOuter',
+            tiktokUserId: 'u-late',
+            giftName: 'Rose',
+            unitCoins: 1,
+            deltaCount: 1,
+            totalCoins: 1,
+            phase: 'active',
+            damageDealt: 1001,
+            overtimeCoins: 0,
+            mvpHandle: '@Pre01',
+            dethronedHandle: null,
+            finalBlowHandle: null,
+          },
+        }),
+      });
+
+      drawnLabels.length = 0;
+      rafCallback!(5016);
+      expect(drawnLabels).toContain('@LateOut…');
+
+      // Re-snapshot carrying an older lastHitAt for @LateOuter must retain the newer Date.now() hit
+      wsOnMessage!({
+        data: JSON.stringify(
+          makeSnapshotEvent([
+            ...preSnapshotRaiders,
+            {
+              handle: '@LateOuter',
+              tiktokUserId: 'u-late',
+              dmg: 1,
+              firstReachedAt: new Date(snapBaseMs - 5000).toISOString(),
+              lastHitAt: new Date(snapBaseMs - 5000).toISOString(),
+            },
+          ]),
+        ),
+      });
+
+      drawnLabels.length = 0;
+      rafCallback!(5032);
+      expect(drawnLabels).toContain('@LateOut…');
     });
   });
 });
