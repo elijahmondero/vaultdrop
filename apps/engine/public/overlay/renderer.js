@@ -19,69 +19,90 @@
   const THEMES = {
     christmas: {
       label: 'COZY WINTER',
-      bgTop: '#0d2b24',
-      bgMid: '#18473b',
-      bgBot: '#0b211c',
-      bokehA: 'rgba(255, 214, 112, 0.18)',
-      bokehB: 'rgba(255, 120, 148, 0.14)',
-      bossTop: '#ff5c77',
-      bossBot: '#c92347',
-      bossRim: '#fff0c2',
-      bossAccent: '#ffd86b',
-      bossAccentDeep: '#e6a825',
-      bossGlow: 'rgba(255, 216, 107, 0.54)',
-      barStart: '#ff5c77',
-      barMid: '#ff9a62',
-      barEnd: '#ffe066',
-      cardBg: 'rgba(11, 36, 30, 0.82)',
-      cardBorder: 'rgba(255, 232, 182, 0.38)',
-      accentPillBg: 'rgba(255, 216, 107, 0.20)',
+      bgTop: '#bff0e6',
+      bgMid: '#e6fbf7',
+      bgBot: '#fff1eb',
+      bokehA: 'rgba(255, 214, 102, 0.36)',
+      bokehB: 'rgba(255, 143, 171, 0.28)',
+      bossTop: '#ff6384',
+      bossBot: '#e12d54',
+      bossRim: '#ffffff',
+      bossAccent: '#ffd43b',
+      bossAccentDeep: '#f59f00',
+      bossGlow: 'rgba(255, 198, 75, 0.50)',
+      barStart: '#ff5c8a',
+      barMid: '#ff924c',
+      barEnd: '#ffd43b',
+      cardBg: 'rgba(255, 255, 255, 0.88)',
+      cardBorder: 'rgba(244, 114, 142, 0.42)',
+      inkMain: '#2b1838',
+      inkSub: '#573c66',
+      mvpRowBg: 'rgba(255, 214, 102, 0.34)',
+      mvpInk: '#8a4300',
+      orbitStroke: 'rgba(43, 24, 56, 0.14)',
+      titleStroke: '#5b1e3d',
+      verifiedInk: '#047857',
+      garlandWire: 'rgba(130, 82, 102, 0.36)',
       particle: 'snow',
-      lights: ['#ff6b8b', '#ffe066', '#6ee7b7', '#7dd3fc', '#fda4af'],
+      lights: ['#ff5c8a', '#ffb703', '#10b981', '#38bdf8', '#fb7185'],
     },
     newyear: {
       label: 'STARLIGHT PARTY',
-      bgTop: '#261142',
-      bgMid: '#431d66',
-      bgBot: '#1c0b33',
-      bokehA: 'rgba(253, 224, 71, 0.20)',
-      bokehB: 'rgba(244, 114, 182, 0.18)',
-      bossTop: '#8b5cf6',
-      bossBot: '#5b21b6',
-      bossRim: '#fef3c7',
-      bossAccent: '#fde047',
-      bossAccentDeep: '#d99b1e',
-      bossGlow: 'rgba(253, 224, 71, 0.58)',
+      bgTop: '#ddd0ff',
+      bgMid: '#f4e8ff',
+      bgBot: '#ffeed9',
+      bokehA: 'rgba(253, 224, 71, 0.38)',
+      bokehB: 'rgba(244, 114, 182, 0.28)',
+      bossTop: '#9b72ff',
+      bossBot: '#6d39e8',
+      bossRim: '#ffffff',
+      bossAccent: '#facc15',
+      bossAccentDeep: '#eab308',
+      bossGlow: 'rgba(250, 204, 21, 0.52)',
       barStart: '#f472b6',
       barMid: '#fb923c',
-      barEnd: '#fde047',
-      cardBg: 'rgba(38, 16, 66, 0.82)',
-      cardBorder: 'rgba(254, 240, 138, 0.40)',
-      accentPillBg: 'rgba(253, 224, 71, 0.20)',
+      barEnd: '#facc15',
+      cardBg: 'rgba(255, 255, 255, 0.88)',
+      cardBorder: 'rgba(167, 139, 250, 0.48)',
+      inkMain: '#2c1654',
+      inkSub: '#5b3d85',
+      mvpRowBg: 'rgba(253, 224, 71, 0.36)',
+      mvpInk: '#854d0e',
+      orbitStroke: 'rgba(76, 29, 149, 0.15)',
+      titleStroke: '#4c1d95',
+      verifiedInk: '#047857',
+      garlandWire: 'rgba(109, 40, 217, 0.32)',
       particle: 'sparkle',
-      lights: ['#fde047', '#f9a8d4', '#fb923c', '#c4b5fd', '#fef08a'],
+      lights: ['#f59e0b', '#ec4899', '#8b5cf6', '#38bdf8', '#fb923c'],
     },
     cyber: {
       label: 'PASTEL ARCADE',
-      bgTop: '#0f2547',
-      bgMid: '#23286e',
-      bgBot: '#381b5c',
-      bokehA: 'rgba(103, 232, 249, 0.22)',
-      bokehB: 'rgba(244, 114, 182, 0.22)',
+      bgTop: '#bdeeff',
+      bgMid: '#e2f5ff',
+      bgBot: '#fde2f3',
+      bokehA: 'rgba(56, 189, 248, 0.32)',
+      bokehB: 'rgba(244, 114, 182, 0.30)',
       bossTop: '#38bdf8',
       bossBot: '#2563eb',
-      bossRim: '#e0f2fe',
-      bossAccent: '#67e8f9',
-      bossAccentDeep: '#f472b6',
-      bossGlow: 'rgba(103, 232, 249, 0.58)',
-      barStart: '#22d3ee',
-      barMid: '#a78bfa',
-      barEnd: '#f472b6',
-      cardBg: 'rgba(18, 28, 68, 0.82)',
-      cardBorder: 'rgba(103, 232, 249, 0.42)',
-      accentPillBg: 'rgba(103, 232, 249, 0.18)',
+      bossRim: '#ffffff',
+      bossAccent: '#22d3ee',
+      bossAccentDeep: '#ec4899',
+      bossGlow: 'rgba(56, 189, 248, 0.48)',
+      barStart: '#06b6d4',
+      barMid: '#8b5cf6',
+      barEnd: '#ec4899',
+      cardBg: 'rgba(255, 255, 255, 0.88)',
+      cardBorder: 'rgba(56, 189, 248, 0.50)',
+      inkMain: '#172554',
+      inkSub: '#3b4d80',
+      mvpRowBg: 'rgba(125, 211, 252, 0.34)',
+      mvpInk: '#075985',
+      orbitStroke: 'rgba(23, 37, 84, 0.14)',
+      titleStroke: '#1e3a8a',
+      verifiedInk: '#047857',
+      garlandWire: 'rgba(30, 58, 138, 0.28)',
       particle: 'heart',
-      lights: ['#67e8f9', '#f9a8d4', '#c4b5fd', '#6ee7b7', '#fde047'],
+      lights: ['#06b6d4', '#ec4899', '#8b5cf6', '#10b981', '#f59e0b'],
     },
   };
 
@@ -839,7 +860,7 @@
   function drawCurvedGarland(theme, t) {
     // Soft draped string across top
     ctx.save();
-    ctx.strokeStyle = 'rgba(255, 240, 210, 0.35)';
+    ctx.strokeStyle = theme.garlandWire || 'rgba(130, 82, 102, 0.36)';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.moveTo(0, 6);
@@ -1274,30 +1295,30 @@
     const bw = 58;
     const bh = 16;
     drawRoundedRect(bx, by, bw, bh, 8);
-    ctx.fillStyle = 'rgba(245, 158, 11, 0.24)';
+    ctx.fillStyle = '#fff3c4';
     ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = 'rgba(253, 224, 71, 0.65)';
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = '#f59e0b';
     ctx.stroke();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = `800 8px ${FONT_UI}`;
-    ctx.fillStyle = '#fef08a';
+    ctx.fillStyle = '#92400e';
     ctx.fillText('SANDBOX', bx + bw / 2, by + bh / 2 + 0.5);
   }
 
   function drawCandyBar(x, y, w, h, ratio, gradColors, t) {
-    // Drop shadow
+    // Soft drop shadow
     drawRoundedRect(x, y + 2, w, h, h / 2);
-    ctx.fillStyle = 'rgba(10, 12, 30, 0.45)';
+    ctx.fillStyle = 'rgba(43, 24, 56, 0.14)';
     ctx.fill();
 
-    // Base track
+    // Base bright frosted track
     drawRoundedRect(x, y, w, h, h / 2);
-    ctx.fillStyle = 'rgba(15, 18, 42, 0.72)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.84)';
     ctx.fill();
     ctx.lineWidth = 2;
-    ctx.strokeStyle = 'rgba(255, 245, 225, 0.35)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.95)';
     ctx.stroke();
 
     const fillW = Math.max(0, (w - 4) * Math.max(0, Math.min(1, ratio)));
@@ -1394,29 +1415,30 @@
 
     // Theme-specific cute backdrop scenery
     if (state.skin === 'christmas') {
-      // Soft rolling snowy hills & cozy pine silhouettes at bottom
+      // Soft rolling pure-white snowy hills at bottom
       ctx.save();
-      ctx.fillStyle = 'rgba(220, 248, 242, 0.08)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
       ctx.beginPath();
-      ctx.ellipse(90, H - 10, 190, 95, 0, 0, Math.PI * 2);
+      ctx.ellipse(90, H - 6, 195, 98, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
       ctx.beginPath();
-      ctx.ellipse(300, H - 6, 180, 82, 0, 0, Math.PI * 2);
+      ctx.ellipse(300, H - 2, 185, 86, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     } else if (state.skin === 'newyear') {
-      // Soft animated pastel starburst fireworks in upper corners
+      // Soft animated bright pastel starburst fireworks in upper corners
       [
-        { fx: 64, fy: 268, phase: 0, col: '#fde047' },
-        { fx: 320, fy: 285, phase: 1.9, col: '#f9a8d4' },
+        { fx: 64, fy: 268, phase: 0, col: '#f59e0b' },
+        { fx: 320, fy: 285, phase: 1.9, col: '#ec4899' },
       ].forEach(({ fx, fy, phase, col }) => {
         const cycle = (t * 0.45 + phase) % 1;
         const rad = 8 + cycle * 34;
-        const alpha = Math.max(0, (1 - cycle) * 0.42);
+        const alpha = Math.max(0, (1 - cycle) * 0.52);
         ctx.save();
         ctx.globalAlpha = alpha;
         ctx.strokeStyle = col;
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 1.8;
         for (let k = 0; k < 8; k += 1) {
           const ang = (k / 8) * Math.PI * 2;
           ctx.beginPath();
@@ -1424,17 +1446,17 @@
           ctx.lineTo(fx + Math.cos(ang) * rad, fy + Math.sin(ang) * rad);
           ctx.stroke();
         }
-        drawSparkStar(fx, fy, 4.5 * (1 - cycle * 0.5), '#fffbeb');
+        drawSparkStar(fx, fy, 4.8 * (1 - cycle * 0.5), '#f59e0b');
         ctx.restore();
       });
     } else {
       // Friendly pastel arcade dot-matrix backdrop
       ctx.save();
-      ctx.fillStyle = 'rgba(103, 232, 249, 0.11)';
+      ctx.fillStyle = 'rgba(14, 165, 233, 0.18)';
       for (let gx = 20; gx < W; gx += 28) {
         for (let gy = 220; gy < 575; gy += 28) {
           ctx.beginPath();
-          ctx.arc(gx, gy, 1.3, 0, Math.PI * 2);
+          ctx.arc(gx, gy, 1.5, 0, Math.PI * 2);
           ctx.fill();
         }
       }
@@ -1454,12 +1476,15 @@
       if (p.y < -8) { p.y = H + 8; p.x = Math.random() * W; }
 
       ctx.save();
-      ctx.globalAlpha = p.a;
+      ctx.globalAlpha = Math.min(0.95, p.a + 0.25);
       if (theme.particle === 'snow') {
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+        ctx.arc(p.x, p.y, p.r + 0.6, 0, Math.PI * 2);
         ctx.fill();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.28)';
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
       } else if (theme.particle === 'sparkle') {
         drawSparkStar(p.x, p.y, p.r * 1.6, theme.lights[i % theme.lights.length]);
       } else {
@@ -1477,9 +1502,9 @@
       titleStr,
       W / 2,
       38,
-      '#fffdf7',
-      'rgba(18, 16, 42, 0.85)',
-      4.5,
+      '#ffffff',
+      theme.titleStroke || '#5b1e3d',
+      5,
     );
 
     // 3. Two Crystal-Clear Prize Pills (Friendly 1-Second Rules!)
@@ -1487,26 +1512,26 @@
     const pillH = 22;
     // Left MVP pill
     drawRoundedRect(16, pillY, 196, pillH, 11);
-    ctx.fillStyle = 'rgba(255, 216, 107, 0.20)';
+    ctx.fillStyle = '#fff7d6';
     ctx.fill();
-    ctx.lineWidth = 1.2;
-    ctx.strokeStyle = 'rgba(255, 224, 112, 0.65)';
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = '#f59e0b';
     ctx.stroke();
     drawCrownIcon(30, pillY + pillH / 2, 12);
     ctx.textAlign = 'left';
     ctx.font = `800 10.5px ${FONT_UI}`;
-    ctx.fillStyle = '#fef08a';
+    ctx.fillStyle = '#8a4300';
     ctx.fillText(`MVP: ${state.prizeName.toUpperCase()} (${state.mvpCoins.toLocaleString()})`, 41, pillY + pillH / 2 + 0.5);
 
     // Right Final Blow pill
     drawRoundedRect(218, pillY, 146, pillH, 11);
-    ctx.fillStyle = 'rgba(125, 211, 252, 0.18)';
+    ctx.fillStyle = '#e0f4ff';
     ctx.fill();
-    ctx.lineWidth = 1.2;
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.6)';
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = '#38bdf8';
     ctx.stroke();
-    drawBoltIcon(231, pillY + pillH / 2, 11, '#7dd3fc');
-    ctx.fillStyle = '#e0f2fe';
+    drawBoltIcon(231, pillY + pillH / 2, 11, '#0284c7');
+    ctx.fillStyle = '#0c4a6e';
     ctx.fillText(`LAST HIT: ${state.finalName.toUpperCase()}`, 240, pillY + pillH / 2 + 0.5);
 
     // 4. Candy-Gloss Boss HP / Overtime Bar
@@ -1526,8 +1551,8 @@
         W / 2,
         barY + barH / 2 + 0.5,
         '#ffffff',
-        'rgba(60, 10, 30, 0.85)',
-        3.5,
+        '#7f1d1d',
+        3.8,
       );
     } else {
       drawCandyBar(barX, barY, barW, barH, hpRatio, [theme.barStart, theme.barMid, theme.barEnd], t);
@@ -1538,8 +1563,8 @@
         W / 2,
         barY + barH / 2 + 0.5,
         '#ffffff',
-        'rgba(18, 16, 42, 0.82)',
-        3.5,
+        theme.titleStroke || '#5b1e3d',
+        3.8,
       );
     }
 
@@ -1553,38 +1578,41 @@
     const lbY = 119;
     const lbW = W - 36;
     const lbH = 66;
+    drawRoundedRect(lbX, lbY + 2, lbW, lbH, 16);
+    ctx.fillStyle = 'rgba(43, 24, 56, 0.10)';
+    ctx.fill();
     drawRoundedRect(lbX, lbY, lbW, lbH, 16);
     ctx.fillStyle = theme.cardBg;
     ctx.fill();
-    ctx.lineWidth = 1.6;
+    ctx.lineWidth = 1.8;
     ctx.strokeStyle = theme.cardBorder;
     ctx.stroke();
 
     // Inner gold highlight strip for #1 MVP
     drawRoundedRect(lbX + 6, lbY + 6, lbW - 12, 27, 10);
-    ctx.fillStyle = 'rgba(255, 224, 112, 0.14)';
+    ctx.fillStyle = theme.mvpRowBg || 'rgba(255, 214, 102, 0.34)';
     ctx.fill();
 
     drawCrownIcon(lbX + 22, lbY + 19.5, 14);
     ctx.textAlign = 'left';
     ctx.font = `800 13px ${FONT_UI}`;
-    ctx.fillStyle = '#fef08a';
+    ctx.fillStyle = theme.mvpInk || '#8a4300';
     ctx.fillText(p1 ? `#1  ${p1.handle}` : 'Send any gift to claim #1!', lbX + 35, lbY + 20);
 
     ctx.textAlign = 'right';
     ctx.font = `900 12px ${FONT_UI}`;
-    ctx.fillStyle = '#fff7cc';
+    ctx.fillStyle = theme.mvpInk || '#8a4300';
     ctx.fillText(p1 ? `${p1.dmg.toLocaleString()} DMG` : '0 DMG', lbX + lbW - 14, lbY + 20);
 
     // #2 and #3 medals
     drawMedalBadge(lbX + 20, lbY + 49, 7.5, 2);
     ctx.textAlign = 'left';
-    ctx.font = `700 11px ${FONT_UI}`;
-    ctx.fillStyle = '#f1f5f9';
+    ctx.font = `800 11px ${FONT_UI}`;
+    ctx.fillStyle = theme.inkMain || '#2b1838';
     ctx.fillText(p2 ? `${p2.handle} (${p2.dmg.toLocaleString()})` : '#2 Open', lbX + 32, lbY + 49.5);
 
     drawMedalBadge(lbX + lbW / 2 + 12, lbY + 49, 7.5, 3);
-    ctx.fillStyle = '#e2e8f0';
+    ctx.fillStyle = theme.inkSub || '#573c66';
     ctx.fillText(p3 ? `${p3.handle} (${p3.dmg.toLocaleString()})` : '#3 Open', lbX + lbW / 2 + 24, lbY + 49.5);
 
     // 6. Friendly Crowd / Onboarding Pill
@@ -1597,20 +1625,20 @@
     ctx.font = `800 10px ${FONT_UI}`;
     const cPillW = Math.max(198, ctx.measureText(pillText).width + 26);
     drawRoundedRect(W / 2 - cPillW / 2, 193, cPillW, 20, 10);
-    ctx.fillStyle = 'rgba(18, 20, 48, 0.72)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
     ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = 'rgba(255, 240, 215, 0.22)';
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = theme.cardBorder;
     ctx.stroke();
 
     ctx.textAlign = 'center';
-    ctx.fillStyle = stage.total === 0 ? '#fef08a' : '#e2e8f0';
+    ctx.fillStyle = theme.inkMain || '#2b1838';
     ctx.fillText(pillText, W / 2, 203.5);
     drawSandboxBadge();
 
     // 7. Soft Pastel Arena Orbit Guides
     ctx.save();
-    ctx.strokeStyle = 'rgba(255, 245, 230, 0.12)';
+    ctx.strokeStyle = theme.orbitStroke || 'rgba(43, 24, 56, 0.14)';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.ellipse(CX, CY, stage.total <= 6 ? 126 : 104, stage.total <= 6 ? 124 : 102, 0, 0, Math.PI * 2);
@@ -1772,8 +1800,11 @@
       const spY = 534;
       const spW = W - 36;
       const spH = 48;
+      drawRoundedRect(spX, spY + 2, spW, spH, 15);
+      ctx.fillStyle = 'rgba(43, 24, 56, 0.14)';
+      ctx.fill();
       drawRoundedRect(spX, spY, spW, spH, 15);
-      ctx.fillStyle = 'rgba(26, 22, 56, 0.94)';
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.95)';
       ctx.fill();
       ctx.lineWidth = 2;
       ctx.strokeStyle = theme.bossAccent;
@@ -1783,17 +1814,17 @@
       const icX = spX + 24;
       const icY = spY + spH / 2;
       if (state.spotlight.kind === 'crown') drawCrownIcon(icX, icY, 18);
-      else if (state.spotlight.kind === 'bolt') drawBoltIcon(icX, icY, 16, '#ffe066');
+      else if (state.spotlight.kind === 'bolt') drawBoltIcon(icX, icY, 16, '#f59e0b');
       else if (state.spotlight.kind === 'check') drawCheckBadge(icX, icY, 9);
-      else if (state.spotlight.kind === 'heart') drawHeartIcon(icX, icY, 15, '#ff6b9d', '#fff1f2');
-      else drawSparkStar(icX, icY, 10, '#ffe066');
+      else if (state.spotlight.kind === 'heart') drawHeartIcon(icX, icY, 15, '#ff5c8a', '#fff1f2');
+      else drawSparkStar(icX, icY, 10, '#f59e0b');
 
       ctx.textAlign = 'left';
       ctx.font = `700 13px ${FONT_DISPLAY}`;
-      ctx.fillStyle = '#fef08a';
+      ctx.fillStyle = theme.inkMain || '#2b1838';
       ctx.fillText(state.spotlight.text, spX + 42, spY + 18);
       ctx.font = `700 10.5px ${FONT_UI}`;
-      ctx.fillStyle = '#f1f5f9';
+      ctx.fillStyle = theme.inkSub || '#573c66';
       ctx.fillText(state.spotlight.sub, spX + 42, spY + 35);
     }
 
@@ -1802,10 +1833,13 @@
     const dockY = 590;
     const dockW = W - 36;
     const dockH = 70;
+    drawRoundedRect(dockX, dockY + 2, dockW, dockH, 16);
+    ctx.fillStyle = 'rgba(43, 24, 56, 0.10)';
+    ctx.fill();
     drawRoundedRect(dockX, dockY, dockW, dockH, 16);
     ctx.fillStyle = theme.cardBg;
     ctx.fill();
-    ctx.lineWidth = 1.5;
+    ctx.lineWidth = 1.8;
     ctx.strokeStyle = theme.cardBorder;
     ctx.stroke();
 
@@ -1818,11 +1852,11 @@
       ctx.font = `800 10.5px ${FONT_UI}`;
       const tw = ctx.measureText(msg).width;
       drawCheckBadge(W / 2 - tw / 2 - 11, dockY + 18, 6.5);
-      ctx.fillStyle = '#6ee7b7';
+      ctx.fillStyle = theme.verifiedInk || '#047857';
       ctx.fillText(msg, W / 2 + 5, dockY + 18.5);
     } else {
       ctx.font = `800 10.5px ${FONT_UI}`;
-      ctx.fillStyle = '#cbd5e1';
+      ctx.fillStyle = theme.inkSub || '#573c66';
       ctx.fillText('TAP LIKES & SEND GIFTS TO CRACK THE VAULT!', W / 2, dockY + 18.5);
     }
 
