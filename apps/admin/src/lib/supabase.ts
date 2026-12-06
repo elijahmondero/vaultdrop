@@ -711,6 +711,7 @@ export async function fetchAccountingData(params: {
           .gte('occurred_at', params.startIso)
           .lte('occurred_at', params.endIso)
           .order('occurred_at', { ascending: true })
+          .order('id', { ascending: true })
           .range(from, to),
       ),
       fetchAllPages('Rolling 12m gift events fetch', (from, to) =>
@@ -720,6 +721,7 @@ export async function fetchAccountingData(params: {
           .eq('is_simulated', false)
           .gte('occurred_at', params.rolling12mStartIso)
           .order('occurred_at', { ascending: true })
+          .order('id', { ascending: true })
           .range(from, to),
       ),
       fetchAllPages('Winner payouts fetch', (from, to) =>
@@ -727,6 +729,7 @@ export async function fetchAccountingData(params: {
           .from('winner_payouts')
           .select('*, vault_runs(vault_code, is_simulated)')
           .order('created_at', { ascending: true })
+          .order('id', { ascending: true })
           .range(from, to),
       ),
       fetchAllPages('Vault runs fetch', (from, to) =>
@@ -737,6 +740,7 @@ export async function fetchAccountingData(params: {
           .gte('started_at', params.startIso)
           .lte('started_at', params.endIso)
           .order('started_at', { ascending: true })
+          .order('id', { ascending: true })
           .range(from, to),
       ),
     ]);
@@ -815,6 +819,7 @@ export async function fetchGiftAuditLog(params: {
     .from('gift_events')
     .select('*, vault_runs(vault_code)', { count: 'exact' })
     .order('occurred_at', { ascending: false })
+    .order('id', { ascending: false })
     .range(from, to);
 
   if (!params.includeSimulated) {

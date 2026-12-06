@@ -354,3 +354,21 @@ describe('filterRealizedPayoutsForCsv', () => {
     expect(result.map((p) => p.id)).toEqual(['p-gifted', 'p-verified']);
   });
 });
+
+describe('AccountingTab tax & ACC input step precision', () => {
+  it('uses step="0.01" on both NZ Marginal Tax Rate and NZ ACC Levy Rate inputs', () => {
+    const accountingTabPath = path.join(
+      repoRoot,
+      'apps',
+      'admin',
+      'src',
+      'components',
+      'AccountingTab.tsx',
+    );
+    const source = fs.readFileSync(accountingTabPath, 'utf8');
+    expect(source).toMatch(/NZ Marginal Tax Rate \(%\)[\s\S]*?step="0\.01"/);
+    expect(source).toMatch(/NZ ACC Levy Rate \(%\)[\s\S]*?step="0\.01"/);
+    expect(source).not.toMatch(/NZ Marginal Tax Rate \(%\)[\s\S]*?<input[^>]*step="0\.1"/);
+    expect(source).not.toMatch(/NZ ACC Levy Rate \(%\)[\s\S]*?<input[^>]*step="0\.1"/);
+  });
+});
