@@ -19,66 +19,66 @@
   const THEMES = {
     christmas: {
       label: 'COZY WINTER',
-      bgTop: '#191d3e',
-      bgMid: '#28295a',
-      bgBot: '#151733',
-      bokehA: 'rgba(255, 182, 193, 0.14)',
-      bokehB: 'rgba(125, 211, 252, 0.12)',
+      bgTop: '#0d2b24',
+      bgMid: '#18473b',
+      bgBot: '#0b211c',
+      bokehA: 'rgba(255, 214, 112, 0.18)',
+      bokehB: 'rgba(255, 120, 148, 0.14)',
       bossTop: '#ff5c77',
       bossBot: '#c92347',
       bossRim: '#fff0c2',
       bossAccent: '#ffd86b',
       bossAccentDeep: '#e6a825',
-      bossGlow: 'rgba(255, 216, 107, 0.52)',
-      barStart: '#ff6384',
+      bossGlow: 'rgba(255, 216, 107, 0.54)',
+      barStart: '#ff5c77',
       barMid: '#ff9a62',
       barEnd: '#ffe066',
-      cardBg: 'rgba(28, 29, 64, 0.80)',
-      cardBorder: 'rgba(255, 236, 194, 0.34)',
+      cardBg: 'rgba(11, 36, 30, 0.82)',
+      cardBorder: 'rgba(255, 232, 182, 0.38)',
       accentPillBg: 'rgba(255, 216, 107, 0.20)',
       particle: 'snow',
-      lights: ['#ff758f', '#ffe066', '#6ee7b7', '#7dd3fc', '#f9a8d4'],
+      lights: ['#ff6b8b', '#ffe066', '#6ee7b7', '#7dd3fc', '#fda4af'],
     },
     newyear: {
       label: 'STARLIGHT PARTY',
-      bgTop: '#1d1542',
-      bgMid: '#312266',
-      bgBot: '#140e30',
-      bokehA: 'rgba(244, 114, 182, 0.15)',
-      bokehB: 'rgba(253, 224, 71, 0.12)',
-      bossTop: '#7c65f6',
-      bossBot: '#4c34b8',
+      bgTop: '#261142',
+      bgMid: '#431d66',
+      bgBot: '#1c0b33',
+      bokehA: 'rgba(253, 224, 71, 0.20)',
+      bokehB: 'rgba(244, 114, 182, 0.18)',
+      bossTop: '#8b5cf6',
+      bossBot: '#5b21b6',
       bossRim: '#fef3c7',
       bossAccent: '#fde047',
       bossAccentDeep: '#d99b1e',
-      bossGlow: 'rgba(253, 224, 71, 0.55)',
+      bossGlow: 'rgba(253, 224, 71, 0.58)',
       barStart: '#f472b6',
       barMid: '#fb923c',
       barEnd: '#fde047',
-      cardBg: 'rgba(34, 24, 74, 0.82)',
-      cardBorder: 'rgba(254, 240, 138, 0.34)',
+      cardBg: 'rgba(38, 16, 66, 0.82)',
+      cardBorder: 'rgba(254, 240, 138, 0.40)',
       accentPillBg: 'rgba(253, 224, 71, 0.20)',
       particle: 'sparkle',
-      lights: ['#fde047', '#f9a8d4', '#93c5fd', '#c4b5fd', '#6ee7b7'],
+      lights: ['#fde047', '#f9a8d4', '#fb923c', '#c4b5fd', '#fef08a'],
     },
     cyber: {
       label: 'PASTEL ARCADE',
-      bgTop: '#111d3d',
-      bgMid: '#1d325e',
-      bgBot: '#0d152e',
-      bokehA: 'rgba(103, 232, 249, 0.14)',
-      bokehB: 'rgba(244, 114, 182, 0.14)',
+      bgTop: '#0f2547',
+      bgMid: '#23286e',
+      bgBot: '#381b5c',
+      bokehA: 'rgba(103, 232, 249, 0.22)',
+      bokehB: 'rgba(244, 114, 182, 0.22)',
       bossTop: '#38bdf8',
       bossBot: '#2563eb',
       bossRim: '#e0f2fe',
       bossAccent: '#67e8f9',
       bossAccentDeep: '#f472b6',
-      bossGlow: 'rgba(103, 232, 249, 0.54)',
-      barStart: '#38bdf8',
+      bossGlow: 'rgba(103, 232, 249, 0.58)',
+      barStart: '#22d3ee',
       barMid: '#a78bfa',
       barEnd: '#f472b6',
-      cardBg: 'rgba(18, 32, 64, 0.82)',
-      cardBorder: 'rgba(103, 232, 249, 0.36)',
+      cardBg: 'rgba(18, 28, 68, 0.82)',
+      cardBorder: 'rgba(103, 232, 249, 0.42)',
       accentPillBg: 'rgba(103, 232, 249, 0.18)',
       particle: 'heart',
       lights: ['#67e8f9', '#f9a8d4', '#c4b5fd', '#6ee7b7', '#fde047'],
@@ -1380,17 +1380,66 @@
     ctx.fillRect(0, 0, W, H);
 
     // Soft pastel bokeh orbs for dreamy depth
-    const b1 = ctx.createRadialGradient(75, 160, 10, 75, 160, 140);
+    const b1 = ctx.createRadialGradient(75, 180, 10, 75, 180, 155);
     b1.addColorStop(0, theme.bokehA);
     b1.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = b1;
     ctx.fillRect(0, 0, W, H);
 
-    const b2 = ctx.createRadialGradient(310, 480, 10, 310, 480, 160);
+    const b2 = ctx.createRadialGradient(310, 495, 10, 310, 495, 170);
     b2.addColorStop(0, theme.bokehB);
     b2.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = b2;
     ctx.fillRect(0, 0, W, H);
+
+    // Theme-specific cute backdrop scenery
+    if (state.skin === 'christmas') {
+      // Soft rolling snowy hills & cozy pine silhouettes at bottom
+      ctx.save();
+      ctx.fillStyle = 'rgba(220, 248, 242, 0.08)';
+      ctx.beginPath();
+      ctx.ellipse(90, H - 10, 190, 95, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(300, H - 6, 180, 82, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (state.skin === 'newyear') {
+      // Soft animated pastel starburst fireworks in upper corners
+      [
+        { fx: 64, fy: 268, phase: 0, col: '#fde047' },
+        { fx: 320, fy: 285, phase: 1.9, col: '#f9a8d4' },
+      ].forEach(({ fx, fy, phase, col }) => {
+        const cycle = (t * 0.45 + phase) % 1;
+        const rad = 8 + cycle * 34;
+        const alpha = Math.max(0, (1 - cycle) * 0.42);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.6;
+        for (let k = 0; k < 8; k += 1) {
+          const ang = (k / 8) * Math.PI * 2;
+          ctx.beginPath();
+          ctx.moveTo(fx + Math.cos(ang) * (rad * 0.42), fy + Math.sin(ang) * (rad * 0.42));
+          ctx.lineTo(fx + Math.cos(ang) * rad, fy + Math.sin(ang) * rad);
+          ctx.stroke();
+        }
+        drawSparkStar(fx, fy, 4.5 * (1 - cycle * 0.5), '#fffbeb');
+        ctx.restore();
+      });
+    } else {
+      // Friendly pastel arcade dot-matrix backdrop
+      ctx.save();
+      ctx.fillStyle = 'rgba(103, 232, 249, 0.11)';
+      for (let gx = 20; gx < W; gx += 28) {
+        for (let gy = 220; gy < 575; gy += 28) {
+          ctx.beginPath();
+          ctx.arc(gx, gy, 1.3, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
 
     // Curved fairy light garland
     drawCurvedGarland(theme, t);
