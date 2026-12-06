@@ -1,0 +1,1753 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VaultDrop — Live Prototype</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --surface: #13161f;
+      --surface-2: #191d28;
+      --surface-3: #10131b;
+      --border: #252a38;
+      --border-hover: #363e52;
+      --text: #f3f5f9;
+      --text-dim: #9aa3b5;
+      --text-muted: #6c7589;
+      --blue: #3b82f6;
+      --blue-hover: #2563eb;
+      --gold: #fbbf24;
+      --green: #34d399;
+      --red: #f87171;
+      --pink: #f43f5e;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+      min-height: 100vh;
+      padding: 24px;
+      display: flex;
+      justify-content: center;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 1180px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .brand-row h1 {
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+
+    .badge {
+      background: linear-gradient(135deg, #2563eb, #3b82f6);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 10px;
+      border-radius: 999px;
+      letter-spacing: 0.01em;
+    }
+
+    .subtitle {
+      color: var(--text-muted);
+      font-size: 12.5px;
+      margin-top: 4px;
+    }
+
+    .header-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn {
+      background: var(--surface-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 13px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 0.15s, border-color 0.15s, transform 0.08s;
+      user-select: none;
+    }
+
+    .btn:hover {
+      background: #202535;
+      border-color: var(--border-hover);
+    }
+
+    .btn:active {
+      transform: translateY(1px);
+    }
+
+    .btn-primary {
+      background: var(--blue);
+      border-color: var(--blue);
+      color: #fff;
+    }
+
+    .btn-primary:hover {
+      background: var(--blue-hover);
+      border-color: var(--blue-hover);
+    }
+
+    .btn-active {
+      background: #1e293b;
+      border-color: var(--blue);
+      color: #93c5fd;
+    }
+
+    /* Main 2-column grid */
+    .main-grid {
+      display: grid;
+      grid-template-columns: 380px 1fr;
+      gap: 24px;
+      align-items: start;
+    }
+
+    @media (max-width: 920px) {
+      .main-grid {
+        grid-template-columns: 1fr;
+      }
+      .stage-col {
+        align-items: center;
+      }
+    }
+
+    /* Left OBS 9:16 Stage */
+    .stage-col {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .canvas-shell {
+      width: 360px;
+      height: 640px;
+      border-radius: 16px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #0a1222;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+      position: relative;
+    }
+
+    canvas#stage {
+      width: 360px;
+      height: 640px;
+      display: block;
+    }
+
+    .stage-footer {
+      width: 360px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 11.5px;
+      color: var(--text-muted);
+      padding: 0 4px;
+    }
+
+    /* Right Control Panels */
+    .controls-col {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .card-head h2 {
+      font-size: 14.5px;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .card-hint {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .form-row {
+      display: flex;
+      gap: 12px;
+      align-items: flex-end;
+      flex-wrap: wrap;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      flex: 1;
+      min-width: 220px;
+    }
+
+    .field label {
+      font-size: 11.5px;
+      color: var(--text-dim);
+      font-weight: 500;
+    }
+
+    select, input[type="text"] {
+      background: var(--surface-3);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 11px;
+      font-size: 12.5px;
+      outline: none;
+      transition: border-color 0.15s;
+      width: 100%;
+    }
+
+    select:focus, input[type="text"]:focus {
+      border-color: var(--blue);
+    }
+
+    .skin-group {
+      display: flex;
+      gap: 6px;
+    }
+
+    .skin-btn {
+      background: var(--surface-3);
+      color: var(--text-dim);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px 14px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.15s;
+    }
+
+    .skin-btn:hover {
+      border-color: var(--border-hover);
+      color: var(--text);
+    }
+
+    .skin-btn.active {
+      background: var(--blue);
+      border-color: var(--blue);
+      color: #fff;
+    }
+
+    /* Streamer selector inline */
+    .streamer-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .streamer-row label {
+      font-size: 12px;
+      color: var(--text-dim);
+      white-space: nowrap;
+    }
+
+    .streamer-row select {
+      width: 165px;
+    }
+
+    .streamer-row input[type="text"] {
+      width: 175px;
+    }
+
+    /* Gift Grid */
+    .gift-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+
+    @media (max-width: 600px) {
+      .gift-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    .gift-btn {
+      background: var(--surface-3);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 8px;
+      color: var(--text);
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 3px;
+      transition: background 0.14s, border-color 0.14s, transform 0.08s;
+    }
+
+    .gift-btn:hover {
+      background: #1a2030;
+      border-color: var(--border-hover);
+    }
+
+    .gift-btn:active {
+      transform: scale(0.97);
+    }
+
+    .gift-btn .g-title {
+      font-size: 12.5px;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .gift-btn .g-sub {
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .gift-btn.frenzy-btn {
+      background: #232734;
+      border-color: #3a4154;
+    }
+
+    .gift-btn.frenzy-btn:hover {
+      background: #2c2433;
+      border-color: var(--pink);
+    }
+
+    /* Accounting KPIs */
+    .exchange-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .exchange-row label {
+      font-size: 12px;
+      color: var(--text-dim);
+      white-space: nowrap;
+    }
+
+    .exchange-row select {
+      max-width: 280px;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 10px;
+    }
+
+    @media (max-width: 680px) {
+      .kpi-grid {
+        grid-template-columns: repeat(2, 1fr);
+      }
+    }
+
+    .kpi-box {
+      background: var(--surface-3);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 11px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .kpi-label {
+      font-size: 11px;
+      color: var(--text-muted);
+      line-height: 1.25;
+    }
+
+    .kpi-val {
+      font-size: 15px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      color: var(--text);
+    }
+
+    .kpi-val.neg { color: #f59e0b; }
+    .kpi-val.pos { color: var(--green); }
+
+    .ledger-foot {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      padding-top: 2px;
+    }
+
+    .funding-note {
+      font-size: 12px;
+      color: var(--text-dim);
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <!-- Top Bar -->
+    <header class="header">
+      <div>
+        <div class="brand-row">
+          <h1>VaultDrop</h1>
+          <span class="badge">Live Prototype</span>
+        </div>
+        <p class="subtitle">60fps 9:16 Boss Vault overlay preview + real-time New Zealand self-funding &amp; IRD ledger simulator</p>
+      </div>
+      <div class="header-actions">
+        <button id="btnAutoSim" class="btn btn-primary">▶ Auto-Crowd Sim</button>
+        <button id="btnRush" class="btn">⚡ Start 100-Player Rush</button>
+        <button id="btnSfx" class="btn">🔇 SFX: Off</button>
+        <button id="btnReset" class="btn">↻ Reset</button>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <div class="main-grid">
+      <!-- Left: 9:16 OBS Browser Source -->
+      <div class="stage-col">
+        <div class="canvas-shell">
+          <canvas id="stage" width="720" height="1280"></canvas>
+        </div>
+        <div class="stage-footer">
+          <span>9:16 OBS Browser Source (60fps Canvas 2D)</span>
+          <span id="fpsLabel">60 FPS</span>
+        </div>
+      </div>
+
+      <!-- Right: Control Panels -->
+      <div class="controls-col">
+        <!-- Panel 1: Vault Tier & Seasonal Theme -->
+        <section class="card">
+          <div class="card-head">
+            <h2>1. Vault Tier &amp; Seasonal Theme</h2>
+            <span class="card-hint">Swap themes live without losing HP</span>
+          </div>
+          <div class="form-row">
+            <div class="field">
+              <label for="tierSelect">Vault Prize Tier</label>
+              <select id="tierSelect"></select>
+            </div>
+            <div class="field" style="flex: 0 0 auto; min-width: auto;">
+              <label>Seasonal Skin</label>
+              <div class="skin-group">
+                <button class="skin-btn active" data-skin="xmas">🎄 Xmas</button>
+                <button class="skin-btn" data-skin="nye">🎆 NYE</button>
+                <button class="skin-btn" data-skin="cyber">⚡ Cyber</button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Panel 2: Simulate Streamer Gifts & Likes -->
+        <section class="card">
+          <div class="card-head">
+            <h2>2. Simulate Streamer Gifts &amp; Likes</h2>
+            <span class="card-hint">Avatars grow logarithmically + crown for #1</span>
+          </div>
+          <div class="streamer-row">
+            <label for="streamerSelect">Active Streamer:</label>
+            <select id="streamerSelect">
+              <option value="@KiwiVibes">@KiwiVibes</option>
+              <option value="@AuckGaming">@AuckGaming</option>
+              <option value="@WellyPlays">@WellyPlays</option>
+              <option value="@ChchLive">@ChchLive</option>
+              <option value="@TaurangaGG">@TaurangaGG</option>
+              <option value="@SouthernRaider">@SouthernRaider</option>
+            </select>
+            <input id="customHandle" type="text" placeholder="or type @handle" />
+          </div>
+          <div class="gift-grid" id="giftGrid"></div>
+        </section>
+
+        <!-- Panel 3: Live NZ Self-Funding & IRD Accounting -->
+        <section class="card">
+          <div class="card-head">
+            <h2>3. Live NZ Self-Funding &amp; IRD Accounting</h2>
+          </div>
+          <div class="exchange-row">
+            <label for="exchangeSelect">Exchange Yield:</label>
+            <select id="exchangeSelect">
+              <option value="inapp">In-App Exchange (470 / $5 USD)</option>
+              <option value="web">TikTok Web Recharge (500 / $5.30 USD)</option>
+              <option value="direct">Creator Direct Swap (500 / $5 USD)</option>
+            </select>
+          </div>
+          <div class="kpi-grid">
+            <div class="kpi-box">
+              <div class="kpi-label">Coins In (Main / OT)</div>
+              <div class="kpi-val" id="kpiCoinsIn">0 / 0</div>
+            </div>
+            <div class="kpi-box">
+              <div class="kpi-label">Gross Rewards (NZD)</div>
+              <div class="kpi-val" id="kpiGrossNzd">NZ$0.00</div>
+            </div>
+            <div class="kpi-box">
+              <div class="kpi-label">Coins Owed (Prizes+Net)</div>
+              <div class="kpi-val" id="kpiCoinsOwed">52,000</div>
+            </div>
+            <div class="kpi-box">
+              <div class="kpi-label">Net Cash Reserve (NZD)</div>
+              <div class="kpi-val neg" id="kpiNetNzd">-NZ$0.00</div>
+            </div>
+          </div>
+          <div class="ledger-foot">
+            <span class="funding-note" id="fundingNote">Funding progress: 0% of prize + gifting budget covered (swap US$553.19 at crack).</span>
+            <button id="btnExportCsv" class="btn">⬇ Export IRD CSV (0)</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // CONFIG: Tiers, Gifts, Exchange Rates, Skins
+    // =========================================================================
+    const NZD_PER_USD = 1.86;        // NZD/USD FX rate matching NZ$653.63 @ 70,283 coins
+    const CREATOR_USD_PER_COIN = 0.005; // TikTok creator payout: 50% diamond yield ($0.005/coin)
+    const MAX_STAGE_AVATARS = 20;
+
+    const TIERS = [
+      {
+        id: 'tier1',
+        label: 'Tier 1: Galaxy Vault (1,000 prize • 3,500 HP)',
+        shortName: 'GALAXY VAULT',
+        mvpPrizeName: 'GALAXY',
+        mvpCoins: 1000,
+        finalBlowName: 'CAP',
+        finalBlowCoins: 99,
+        extraBudgetCoins: 201,
+        hp: 3500
+      },
+      {
+        id: 'tier2',
+        label: 'Tier 2: Whale Vault (2,150 prize • 7,500 HP)',
+        shortName: 'WHALE VAULT',
+        mvpPrizeName: 'WHALE',
+        mvpCoins: 2150,
+        finalBlowName: 'MONEY GUN',
+        finalBlowCoins: 500,
+        extraBudgetCoins: 350,
+        hp: 7500
+      },
+      {
+        id: 'tier3',
+        label: 'Tier 3: Interstellar Vault (10,000 prize • 30,000 HP)',
+        shortName: 'INTERSTELLAR VAULT',
+        mvpPrizeName: 'INTERSTELLAR',
+        mvpCoins: 10000,
+        finalBlowName: 'GALAXY',
+        finalBlowCoins: 1000,
+        extraBudgetCoins: 1500,
+        hp: 30000
+      },
+      {
+        id: 'tier4',
+        label: 'Tier 4: Lion Vault (29,999 prize • 82,000 HP)',
+        shortName: 'LION VAULT',
+        mvpPrizeName: 'LION',
+        mvpCoins: 29999,
+        finalBlowName: 'WHALE',
+        finalBlowCoins: 2150,
+        extraBudgetCoins: 2851,
+        hp: 82000
+      },
+      {
+        id: 'tier5',
+        label: 'Tier 5: TTU Global Banner (44,999 prize • 123,000 HP)',
+        shortName: 'TTU VAULT',
+        mvpPrizeName: 'TTU BANNER',
+        mvpCoins: 44999,
+        finalBlowName: 'WHALE',
+        finalBlowCoins: 2150,
+        extraBudgetCoins: 4851, // 44,999 + 2,150 + 4,851 = 52,000 total prize + runner-up/net budget
+        hp: 123000
+      }
+    ];
+
+    const GIFTS = [
+      { id: 'rose', name: 'Rose', emoji: '🌹', coins: 1 },
+      { id: 'cap', name: 'Cap', emoji: '🧢', coins: 99 },
+      { id: 'moneygun', name: 'Money Gun', emoji: '🔫', coins: 500 },
+      { id: 'galaxy', name: 'Galaxy', emoji: '🌌', coins: 1000 },
+      { id: 'whale', name: 'Whale', emoji: '🐳', coins: 2150 },
+      { id: 'interstellar', name: 'Interstellar', emoji: '🚀', coins: 10000 },
+      { id: 'lion', name: 'Lion', emoji: '🦁', coins: 29999 },
+      { id: 'likes', name: '+250 Likes', emoji: '❤️', coins: 0, isLikes: true }
+    ];
+
+    const EXCHANGE_RATES = {
+      inapp: { coinsPerBlock: 470, usdPerBlock: 5.00, label: 'In-App Exchange (470 / $5 USD)' },
+      web:   { coinsPerBlock: 500, usdPerBlock: 5.30, label: 'TikTok Web Recharge (500 / $5.30 USD)' },
+      direct:{ coinsPerBlock: 500, usdPerBlock: 5.00, label: 'Creator Direct Swap (500 / $5 USD)' }
+    };
+
+    const SKINS = {
+      xmas: {
+        id: 'xmas',
+        icon: '🎄',
+        bgTop: '#0d1b32',
+        bgBot: '#091120',
+        accent: '#fbbf24',
+        hpGradA: '#ef4444',
+        hpGradB: '#fb923c',
+        vaultFill: '#b91c1c',
+        vaultTrim: '#facc15',
+        vaultGlow: 'rgba(250, 204, 21, 0.38)',
+        cardBg: 'rgba(13, 21, 38, 0.78)',
+        cardBorder: 'rgba(255, 255, 255, 0.1)'
+      },
+      nye: {
+        id: 'nye',
+        icon: '🎆',
+        bgTop: '#160d2e',
+        bgBot: '#090714',
+        accent: '#f5d0fe',
+        hpGradA: '#a855f7',
+        hpGradB: '#f59e0b',
+        vaultFill: '#1e1b4b',
+        vaultTrim: '#fbbf24',
+        vaultGlow: 'rgba(192, 132, 252, 0.42)',
+        cardBg: 'rgba(20, 14, 42, 0.80)',
+        cardBorder: 'rgba(245, 208, 254, 0.16)'
+      },
+      cyber: {
+        id: 'cyber',
+        icon: '⚡',
+        bgTop: '#071c26',
+        bgBot: '#050b12',
+        accent: '#22d3ee',
+        hpGradA: '#06b6d4',
+        hpGradB: '#ec4899',
+        vaultFill: '#0f172a',
+        vaultTrim: '#22d3ee',
+        vaultGlow: 'rgba(34, 211, 238, 0.45)',
+        cardBg: 'rgba(8, 20, 32, 0.82)',
+        cardBorder: 'rgba(34, 211, 238, 0.22)'
+      }
+    };
+
+    const AVATAR_PALETTE = [
+      '#ef4444', '#f97316', '#f59e0b', '#10b981',
+      '#06b6d4', '#3b82f6', '#6366f1', '#a855f7',
+      '#ec4899', '#14b8a6', '#84cc16', '#e11d48'
+    ];
+
+    // =========================================================================
+    // STATE
+    // =========================================================================
+    const state = {
+      tierIndex: 4, // Default Tier 5: TTU Global Banner
+      skin: 'xmas',
+      exchange: 'inapp',
+      sfx: false,
+      autoSim: false,
+      rushActive: false,
+
+      maxHp: TIERS[4].hp,
+      hp: TIERS[4].hp,
+      coinsMain: 0,
+      coinsOT: 0,
+      vaultCracked: false,
+      crackBannerTimer: 0,
+
+      // Frenzy
+      frenzyTimer: 0,
+      frenzyCharge: 0, // likes toward frenzy when inactive
+
+      // Raiders map: handle -> { handle, dmg, color, initials, angle, ring, pulse }
+      raiders: new Map(),
+
+      // Spotlight & Verified Drop
+      lastEvent: {
+        headline: '🔥 Waiting for first gift...',
+        sub: 'Send a gift or start Auto-Crowd Sim!'
+      },
+      verifiedDrop: '✅ VERIFIED DROP: @AuckGaming won Whale (2,150)',
+
+      // IRD Ledger entries (recorded on each vault crack)
+      irdLedger: [],
+
+      // Animations
+      shake: 0,
+      flash: 0,
+      projectiles: [],
+      floatTexts: [],
+      particles: [],
+      ambient: []
+    };
+
+    // =========================================================================
+    // WEB AUDIO SFX
+    // =========================================================================
+    let audioCtx = null;
+    function ensureAudio() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (AC) audioCtx = new AC();
+      }
+      if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+    }
+
+    function playTone(freq, dur, type = 'triangle', gainVal = 0.08, endFreq = null) {
+      if (!state.sfx) return;
+      ensureAudio();
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, now);
+      if (endFreq) osc.frequency.exponentialRampToValueAtTime(endFreq, now + dur);
+      g.gain.setValueAtTime(gainVal, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      osc.connect(g);
+      g.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + dur);
+    }
+
+    function playGiftSfx(coins) {
+      if (coins >= 10000) {
+        playTone(320, 0.25, 'sawtooth', 0.09, 880);
+        setTimeout(() => playTone(660, 0.3, 'triangle', 0.09, 1320), 90);
+      } else if (coins >= 500) {
+        playTone(440, 0.16, 'triangle', 0.08, 720);
+      } else {
+        playTone(520 + Math.random() * 140, 0.08, 'sine', 0.05, 360);
+      }
+    }
+
+    function playCrackSfx() {
+      if (!state.sfx) return;
+      [261, 329, 392, 523, 659].forEach((f, i) => {
+        setTimeout(() => playTone(f, 0.35, 'triangle', 0.1, f * 1.03), i * 70);
+      });
+    }
+
+    // =========================================================================
+    // HELPERS
+    // =========================================================================
+    function getTier() {
+      return TIERS[state.tierIndex];
+    }
+
+    function getCoinsOwed(tier) {
+      return tier.mvpCoins + tier.finalBlowCoins + tier.extraBudgetCoins;
+    }
+
+    function hashColor(str) {
+      let h = 0;
+      for (let i = 0; i < str.length; i++) h = (h * 31 + str.charCodeAt(i)) | 0;
+      return AVATAR_PALETTE[Math.abs(h) % AVATAR_PALETTE.length];
+    }
+
+    function getInitials(handle) {
+      const clean = handle.replace(/^@/, '').trim();
+      return (clean.slice(0, 2) || 'VD').toUpperCase();
+    }
+
+    function formatNum(n) {
+      return Math.round(n).toLocaleString('en-US');
+    }
+
+    function formatNZD(n) {
+      const sign = n < 0 ? '-' : '';
+      return `${sign}NZ$${Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    }
+
+    function getActiveHandle() {
+      const custom = document.getElementById('customHandle').value.trim();
+      if (custom) return custom.startsWith('@') ? custom : '@' + custom;
+      return document.getElementById('streamerSelect').value;
+    }
+
+    function getSortedRaiders() {
+      return Array.from(state.raiders.values()).sort((a, b) => b.dmg - a.dmg);
+    }
+
+    // =========================================================================
+    // GAMEPLAY LOGIC
+    // =========================================================================
+    function ensureRaider(handle) {
+      let r = state.raiders.get(handle);
+      if (!r) {
+        r = {
+          handle,
+          dmg: 0,
+          color: hashColor(handle),
+          initials: getInitials(handle),
+          pulse: 0,
+          seed: Math.random() * Math.PI * 2
+        };
+        state.raiders.set(handle, r);
+      }
+      return r;
+    }
+
+    function spawnAmbientParticles() {
+      state.ambient = [];
+      for (let i = 0; i < 42; i++) {
+        state.ambient.push({
+          x: Math.random() * 720,
+          y: Math.random() * 1280,
+          r: 1.5 + Math.random() * 3.5,
+          vx: (Math.random() - 0.5) * 28,
+          vy: 25 + Math.random() * 55,
+          hue: Math.random() * 360,
+          alpha: 0.25 + Math.random() * 0.55
+        });
+      }
+    }
+
+    function sendGift(handle, gift) {
+      if (gift.isLikes) {
+        triggerLikes(handle, 250);
+        return;
+      }
+
+      const raider = ensureRaider(handle);
+      const dmg = gift.coins; // 1 coin = 1 DMG (exact match: 123,000 - 70,283 = 52,717)
+      raider.dmg += dmg;
+      raider.pulse = 1;
+
+      if (!state.vaultCracked) {
+        if (dmg >= state.hp) {
+          const overflow = dmg - state.hp;
+          state.coinsMain += state.hp;
+          state.coinsOT += overflow;
+          state.hp = 0;
+          onVaultCracked(handle, gift);
+        } else {
+          state.hp -= dmg;
+          state.coinsMain += dmg;
+        }
+      } else {
+        state.coinsOT += dmg;
+      }
+
+      state.lastEvent = {
+        headline: `🔥 ${handle} sent ${gift.name}!`,
+        sub: `+${formatNum(dmg)} DMG • Go follow ${handle}!`
+      };
+
+      state.shake = Math.min(18, state.shake + (dmg >= 1000 ? 11 : dmg >= 99 ? 5 : 2.5));
+      state.flash = Math.min(1, state.flash + (dmg >= 500 ? 0.65 : 0.28));
+
+      // Spawn projectile from raider's approximate angle to center vault
+      const stagePos = getRaiderStagePosition(handle);
+      const sx = stagePos ? stagePos.x : 360 + Math.cos(raider.seed) * 240;
+      const sy = stagePos ? stagePos.y : 680 + Math.sin(raider.seed) * 200;
+
+      state.projectiles.push({
+        x: sx,
+        y: sy,
+        tx: 360,
+        ty: 685,
+        progress: 0,
+        color: raider.color,
+        size: dmg >= 1000 ? 14 : dmg >= 99 ? 9 : 6
+      });
+
+      state.floatTexts.push({
+        x: 360 + (Math.random() - 0.5) * 110,
+        y: 635 + (Math.random() - 0.5) * 40,
+        vy: -75,
+        text: `-${formatNum(dmg)}`,
+        color: dmg >= 1000 ? '#fbbf24' : '#ffffff',
+        life: 1.0,
+        scale: dmg >= 1000 ? 1.35 : 1.0
+      });
+
+      // Burst sparks at vault
+      const burstCount = dmg >= 1000 ? 16 : dmg >= 99 ? 8 : 4;
+      for (let i = 0; i < burstCount; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 70 + Math.random() * 190;
+        state.particles.push({
+          x: 360,
+          y: 685,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd,
+          r: 3 + Math.random() * 4,
+          color: i % 2 === 0 ? '#fbbf24' : raider.color,
+          life: 0.7 + Math.random() * 0.4
+        });
+      }
+
+      playGiftSfx(dmg);
+      updateAccountingUI();
+    }
+
+    function triggerLikes(handle, count) {
+      state.frenzyTimer = Math.min(15, state.frenzyTimer + 6.0);
+      state.lastEvent = {
+        headline: `❤️ ${handle} tapped +${count} Likes!`,
+        sub: `FRENZY BOOST • Tap likes to hype the vault!`
+      };
+      playTone(680, 0.12, 'sine', 0.05, 920);
+      for (let i = 0; i < 8; i++) {
+        state.particles.push({
+          x: 120 + Math.random() * 480,
+          y: 1180,
+          vx: (Math.random() - 0.5) * 60,
+          vy: -140 - Math.random() * 120,
+          r: 5,
+          color: '#f43f5e',
+          life: 0.9
+        });
+      }
+    }
+
+    function onVaultCracked(finalBlowHandle, gift) {
+      state.vaultCracked = true;
+      state.crackBannerTimer = 5.0;
+      const tier = getTier();
+      const sorted = getSortedRaiders();
+      const mvp = sorted[0] ? sorted[0].handle : finalBlowHandle;
+
+      state.verifiedDrop = `✅ VERIFIED DROP: ${finalBlowHandle} won ${tier.finalBlowName} (${formatNum(tier.finalBlowCoins)})`;
+
+      // Record in IRD Ledger
+      const metrics = computeAccounting();
+      state.irdLedger.push({
+        timestamp: new Date().toISOString(),
+        tier: tier.shortName,
+        mvpWinner: mvp,
+        mvpPrizeCoins: tier.mvpCoins,
+        finalBlowWinner: finalBlowHandle,
+        finalBlowCoins: tier.finalBlowCoins,
+        coinsInMain: state.coinsMain,
+        coinsInOT: state.coinsOT,
+        grossNzd: metrics.grossNzd.toFixed(2),
+        coinsOwed: metrics.coinsOwed,
+        swapUsd: metrics.swapUsd.toFixed(2),
+        swapNzd: metrics.swapNzd.toFixed(2),
+        netReserveNzd: metrics.netNzd.toFixed(2),
+        exchangeRateMode: EXCHANGE_RATES[state.exchange].label
+      });
+
+      // Big confetti celebration
+      for (let i = 0; i < 70; i++) {
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 120 + Math.random() * 360;
+        state.particles.push({
+          x: 360,
+          y: 685,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 120,
+          r: 4 + Math.random() * 5,
+          color: AVATAR_PALETTE[i % AVATAR_PALETTE.length],
+          life: 1.4 + Math.random() * 0.8
+        });
+      }
+
+      playCrackSfx();
+      updateAccountingUI();
+    }
+
+    function resetVault(keepTier = true) {
+      const tier = getTier();
+      state.maxHp = tier.hp;
+      state.hp = tier.hp;
+      state.coinsMain = 0;
+      state.coinsOT = 0;
+      state.vaultCracked = false;
+      state.crackBannerTimer = 0;
+      state.frenzyTimer = 0;
+      state.raiders.clear();
+      state.projectiles = [];
+      state.floatTexts = [];
+      state.particles = [];
+      state.lastEvent = {
+        headline: '🔥 Vault armed & ready!',
+        sub: `Crack ${tier.shortName} (${formatNum(tier.hp)} HP) to drop prizes!`
+      };
+      updateAccountingUI();
+    }
+
+    // =========================================================================
+    // ACCOUNTING MATH (NZD + IRD)
+    // =========================================================================
+    function computeAccounting() {
+      const tier = getTier();
+      const rate = EXCHANGE_RATES[state.exchange];
+      const totalCoinsIn = state.coinsMain + state.coinsOT;
+      const grossUsd = totalCoinsIn * CREATOR_USD_PER_COIN;
+      const grossNzd = grossUsd * NZD_PER_USD;
+
+      const coinsOwed = getCoinsOwed(tier);
+      const swapUsd = (coinsOwed / rate.coinsPerBlock) * rate.usdPerBlock;
+      const swapNzd = swapUsd * NZD_PER_USD;
+
+      const netNzd = grossNzd - swapNzd;
+      const coveragePct = swapNzd > 0 ? Math.min(999, Math.round((grossNzd / swapNzd) * 100)) : 0;
+
+      return { totalCoinsIn, grossUsd, grossNzd, coinsOwed, swapUsd, swapNzd, netNzd, coveragePct };
+    }
+
+    function updateAccountingUI() {
+      const m = computeAccounting();
+      document.getElementById('kpiCoinsIn').textContent = `${formatNum(state.coinsMain)} / ${formatNum(state.coinsOT)}`;
+      document.getElementById('kpiGrossNzd').textContent = formatNZD(m.grossNzd);
+      document.getElementById('kpiCoinsOwed').textContent = formatNum(m.coinsOwed);
+
+      const netEl = document.getElementById('kpiNetNzd');
+      netEl.textContent = formatNZD(m.netNzd);
+      netEl.classList.toggle('pos', m.netNzd >= 0);
+      netEl.classList.toggle('neg', m.netNzd < 0);
+
+      document.getElementById('fundingNote').textContent =
+        `Funding progress: ${m.coveragePct}% of prize + gifting budget covered (swap US$${m.swapUsd.toFixed(2)} at crack).`;
+
+      document.getElementById('btnExportCsv').textContent = `⬇ Export IRD CSV (${state.irdLedger.length})`;
+    }
+
+    function exportIrdCsv() {
+      const headers = [
+        'timestamp_utc', 'vault_tier', 'mvp_winner', 'mvp_prize_coins',
+        'final_blow_winner', 'final_blow_coins', 'coins_in_main', 'coins_in_ot',
+        'gross_rewards_nzd', 'coins_owed_budget', 'swap_cost_usd', 'swap_cost_nzd',
+        'net_cash_reserve_nzd', 'exchange_rate_mode'
+      ];
+      const rows = [headers.join(',')];
+      const list = state.irdLedger.length > 0 ? state.irdLedger : [{
+        timestamp: new Date().toISOString(),
+        tier: getTier().shortName + ' (IN_PROGRESS)',
+        mvpWinner: getSortedRaiders()[0]?.handle || 'NONE',
+        mvpPrizeCoins: getTier().mvpCoins,
+        finalBlowWinner: 'PENDING',
+        finalBlowCoins: getTier().finalBlowCoins,
+        coinsInMain: state.coinsMain,
+        coinsInOT: state.coinsOT,
+        grossNzd: computeAccounting().grossNzd.toFixed(2),
+        coinsOwed: computeAccounting().coinsOwed,
+        swapUsd: computeAccounting().swapUsd.toFixed(2),
+        swapNzd: computeAccounting().swapNzd.toFixed(2),
+        netReserveNzd: computeAccounting().netNzd.toFixed(2),
+        exchangeRateMode: EXCHANGE_RATES[state.exchange].label
+      }];
+
+      for (const entry of list) {
+        rows.push([
+          entry.timestamp, entry.tier, entry.mvpWinner, entry.mvpPrizeCoins,
+          entry.finalBlowWinner, entry.finalBlowCoins, entry.coinsInMain, entry.coinsInOT,
+          entry.grossNzd, entry.coinsOwed, entry.swapUsd, entry.swapNzd,
+          entry.netReserveNzd, `"${entry.exchangeRateMode}"`
+        ].join(','));
+      }
+
+      const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `vaultdrop_ird_ledger_${new Date().toISOString().slice(0, 10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    // =========================================================================
+    // STAGE LAYOUT: Top 20 Raiders in 2 Concentric Rings
+    // =========================================================================
+    let cachedStagePositions = new Map();
+
+    function computeStagePositions(timeSec) {
+      const sorted = getSortedRaiders();
+      const top20 = sorted.slice(0, MAX_STAGE_AVATARS);
+      const posMap = new Map();
+
+      const cx = 360;
+      const cy = 685;
+      const innerCount = Math.min(7, top20.length);
+      const outerCount = Math.max(0, top20.length - innerCount);
+
+      top20.forEach((raider, idx) => {
+        const isInner = idx < innerCount;
+        const ringIdx = isInner ? idx : idx - innerCount;
+        const ringTotal = isInner ? innerCount : outerCount;
+
+        const baseAngle = (ringIdx / Math.max(1, ringTotal)) * Math.PI * 2 - Math.PI / 2;
+        const drift = isInner ? timeSec * 0.14 : -timeSec * 0.09;
+        const angle = baseAngle + drift;
+
+        const rx = isInner ? 158 : 262;
+        const ry = isInner ? 158 : 235;
+        const bob = Math.sin(timeSec * 2.2 + raider.seed) * 4;
+
+        // Logarithmic avatar growth + subtle pulse
+        const radius = Math.min(44, 21 + Math.log10(raider.dmg + 10) * 5.2) + raider.pulse * 5;
+
+        posMap.set(raider.handle, {
+          raider,
+          rank: idx + 1,
+          x: cx + Math.cos(angle) * rx,
+          y: cy + Math.sin(angle) * ry + bob,
+          r: radius
+        });
+      });
+
+      cachedStagePositions = posMap;
+      return { sorted, top20, posMap };
+    }
+
+    function getRaiderStagePosition(handle) {
+      return cachedStagePositions.get(handle) || null;
+    }
+
+    // =========================================================================
+    // CANVAS RENDERING (720 x 1280 logical = crisp 2x for 360x640 CSS)
+    // =========================================================================
+    const canvas = document.getElementById('stage');
+    const ctx = canvas.getContext('2d');
+
+    function roundRect(x, y, w, h, r) {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      ctx.lineTo(x + r, y + h);
+      ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+      ctx.lineTo(x, y + r);
+      ctx.quadraticCurveTo(x, y, x + r, y);
+      ctx.closePath();
+    }
+
+    function drawBackground(skin, t) {
+      const grad = ctx.createLinearGradient(0, 0, 0, 1280);
+      grad.addColorStop(0, skin.bgTop);
+      grad.addColorStop(1, skin.bgBot);
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 720, 1280);
+
+      // Cyber grid
+      if (skin.id === 'cyber') {
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.08)';
+        ctx.lineWidth = 1;
+        const step = 48;
+        const offset = (t * 24) % step;
+        for (let x = 0; x <= 720; x += step) {
+          ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 1280); ctx.stroke();
+        }
+        for (let y = offset; y <= 1280; y += step) {
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(720, y); ctx.stroke();
+        }
+      }
+
+      // Ambient particles (snow / confetti / cyber sparks)
+      for (const p of state.ambient) {
+        ctx.save();
+        if (skin.id === 'xmas') {
+          ctx.fillStyle = `rgba(255,255,255,${p.alpha})`;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+          ctx.fill();
+        } else if (skin.id === 'nye') {
+          ctx.fillStyle = `hsla(${p.hue}, 90%, 70%, ${p.alpha})`;
+          ctx.translate(p.x, p.y);
+          ctx.rotate(t * 2 + p.hue);
+          ctx.fillRect(-p.r, -p.r * 0.5, p.r * 2, p.r);
+        } else {
+          ctx.fillStyle = `rgba(34, 211, 238, ${p.alpha})`;
+          ctx.fillRect(p.x, p.y, 2, p.r * 3);
+        }
+        ctx.restore();
+      }
+
+      // Top Xmas Fairy Lights
+      if (skin.id === 'xmas') {
+        const bulbColors = ['#ef4444', '#facc15', '#22c55e', '#3b82f6', '#ec4899'];
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, 12);
+        ctx.quadraticCurveTo(360, 34, 720, 12);
+        ctx.stroke();
+        for (let i = 0; i < 13; i++) {
+          const frac = (i + 0.5) / 13;
+          const bx = frac * 720;
+          const by = 12 + Math.sin(frac * Math.PI) * 14;
+          const col = bulbColors[i % bulbColors.length];
+          const glow = 0.65 + 0.35 * Math.sin(t * 4 + i * 0.9);
+          ctx.save();
+          ctx.globalAlpha = glow;
+          ctx.shadowColor = col;
+          ctx.shadowBlur = 14;
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(bx, by + 6, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+    }
+
+    function drawVaultCenter(skin, t) {
+      const cx = 360;
+      const cy = 685;
+      const hpRatio = state.maxHp > 0 ? state.hp / state.maxHp : 0;
+      const pulse = 1 + Math.sin(t * 3.5) * 0.025 + state.flash * 0.08;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(pulse, pulse);
+
+      // Radial aura
+      const aura = ctx.createRadialGradient(0, 0, 20, 0, 0, 145);
+      aura.addColorStop(0, skin.vaultGlow);
+      aura.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = aura;
+      ctx.beginPath();
+      ctx.arc(0, 0, 145, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Vault Box (152x152)
+      const s = 152;
+      ctx.shadowColor = skin.vaultTrim;
+      ctx.shadowBlur = 24;
+      roundRect(-s / 2, -s / 2, s, s, 22);
+      ctx.fillStyle = state.vaultCracked ? '#14532d' : skin.vaultFill;
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = skin.vaultTrim;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Ribbons / Vault crossbars
+      ctx.fillStyle = skin.vaultTrim;
+      ctx.fillRect(-13, -s / 2, 26, s);
+      ctx.fillRect(-s / 2, -13, s, 26);
+
+      // Xmas bow on top
+      if (skin.id === 'xmas') {
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.ellipse(-24, -s / 2 - 4, 24, 13, -0.35, 0, Math.PI * 2);
+        ctx.ellipse(24, -s / 2 - 4, 24, 13, 0.35, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Cracks as HP drops
+      if (hpRatio < 0.75) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(-45, -40); ctx.lineTo(-18, -15); ctx.lineTo(-32, 10);
+        ctx.stroke();
+      }
+      if (hpRatio < 0.4) {
+        ctx.beginPath();
+        ctx.moveTo(48, -32); ctx.lineTo(22, -4); ctx.lineTo(40, 28);
+        ctx.stroke();
+      }
+
+      // Center padlock medallion
+      ctx.fillStyle = '#111827';
+      ctx.beginPath();
+      ctx.arc(0, 0, 32, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = skin.vaultTrim;
+      ctx.stroke();
+
+      ctx.font = '30px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(state.vaultCracked ? '🔓' : '🔒', 0, 2);
+
+      // Hit flash overlay
+      if (state.flash > 0.01) {
+        roundRect(-s / 2, -s / 2, s, s, 22);
+        ctx.fillStyle = `rgba(255, 255, 255, ${state.flash * 0.45})`;
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    function render(t) {
+      const skin = SKINS[state.skin];
+      const tier = getTier();
+      const { sorted, top20, posMap } = computeStagePositions(t);
+
+      ctx.save();
+      if (state.shake > 0.2) {
+        ctx.translate((Math.random() - 0.5) * state.shake, (Math.random() - 0.5) * state.shake);
+      }
+
+      drawBackground(skin, t);
+
+      // 1. Header Title
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 32px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillText(`${skin.icon} VAULTDROP • ${tier.shortName}`, 360, 74);
+
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = '700 19px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillText(`MVP PRIZE: ${tier.mvpPrizeName} (${formatNum(tier.mvpCoins)}) • FINAL BLOW: ${tier.finalBlowName}`, 360, 112);
+
+      // 2. Boss HP Bar
+      const barX = 40, barY = 142, barW = 640, barH = 38;
+      roundRect(barX, barY, barW, barH, 19);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+      ctx.stroke();
+
+      const hpFrac = Math.max(0, Math.min(1, state.hp / Math.max(1, state.maxHp)));
+      if (hpFrac > 0) {
+        ctx.save();
+        roundRect(barX + 2, barY + 2, barW - 4, barH - 4, 17);
+        ctx.clip();
+        const fillW = (barW - 4) * hpFrac;
+        const hpGrad = ctx.createLinearGradient(barX, 0, barX + barW, 0);
+        hpGrad.addColorStop(0, skin.hpGradA);
+        hpGrad.addColorStop(1, skin.hpGradB);
+        ctx.fillStyle = hpGrad;
+        ctx.fillRect(barX + 2, barY + 2, fillW, barH - 4);
+
+        // Bright edge flare
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+        ctx.beginPath();
+        ctx.arc(barX + 2 + fillW, barY + barH / 2, 16, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 21px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillText(
+        state.vaultCracked
+          ? `VAULT CRACKED! (+${formatNum(state.coinsOT)} OT)`
+          : `HP: ${formatNum(state.hp)} / ${formatNum(state.maxHp)}`,
+        360,
+        barY + barH / 2 + 1
+      );
+
+      // 3. Top-3 Leaderboard Card
+      const lbX = 40, lbY = 200, lbW = 640, lbH = 108;
+      roundRect(lbX, lbY, lbW, lbH, 16);
+      ctx.fillStyle = skin.cardBg;
+      ctx.fill();
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = skin.cardBorder;
+      ctx.stroke();
+
+      const r1 = sorted[0], r2 = sorted[1], r3 = sorted[2];
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = '800 24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillText(r1 ? `👑 #1 ${r1.handle}` : '👑 #1 — Waiting for MVP', lbX + 22, lbY + 34);
+
+      ctx.textAlign = 'right';
+      ctx.fillText(r1 ? `${formatNum(r1.dmg)} DMG` : '0 DMG', lbX + lbW - 22, lbY + 34);
+
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#e2e8f0';
+      ctx.font = '600 20px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillText(r2 ? `🥈 ${r2.handle} (${formatNum(r2.dmg)})` : '🥈 —', lbX + 22, lbY + 78);
+
+      ctx.textAlign = 'right';
+      ctx.fillText(r3 ? `🥉 ${r3.handle} (${formatNum(r3.dmg)})` : '🥉 —', lbX + lbW - 22, lbY + 78);
+
+      // 4. Crowd Pill (Raiders + On Stage + Top 20 share)
+      const totalDmg = sorted.reduce((acc, r) => acc + r.dmg, 0);
+      const stageDmg = top20.reduce((acc, r) => acc + r.dmg, 0);
+      const stageShare = totalDmg > 0 ? Math.round((stageDmg / totalDmg) * 100) : 0;
+
+      const pillText = `👥 ${sorted.length} RAIDERS • ${top20.length} ON STAGE (${stageShare}%)`;
+      ctx.font = '700 17px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      const pillW = Math.max(350, ctx.measureText(pillText).width + 44);
+      roundRect(360 - pillW / 2, 326, pillW, 34, 17);
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.78)';
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.12)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillText(pillText, 360, 344);
+
+      // 5. Central Boss Vault
+      drawVaultCenter(skin, t);
+
+      // 6. Projectiles
+      for (const proj of state.projectiles) {
+        const px = proj.x + (proj.tx - proj.x) * proj.progress;
+        const py = proj.y + (proj.ty - proj.y) * proj.progress;
+        ctx.save();
+        ctx.shadowColor = proj.color;
+        ctx.shadowBlur = 16;
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(px, py, proj.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = proj.color;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 7. Raiders on Stage (up to 20)
+      for (const item of posMap.values()) {
+        const { raider, rank, x, y, r } = item;
+        ctx.save();
+        if (rank === 1) {
+          ctx.shadowColor = '#fbbf24';
+          ctx.shadowBlur = 22;
+        }
+        ctx.fillStyle = raider.color;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.lineWidth = rank === 1 ? 5 : 3;
+        ctx.strokeStyle = rank === 1 ? '#fde047' : 'rgba(255,255,255,0.8)';
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+
+        // Initials
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `800 ${Math.round(r * 0.74)}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(raider.initials, x, y + 1);
+
+        // Crown on #1
+        if (rank === 1) {
+          ctx.font = '26px sans-serif';
+          ctx.fillText('👑', x, y - r - 12);
+        }
+
+        // Handle tag
+        ctx.font = '700 15px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+        ctx.fillStyle = rank === 1 ? '#fde047' : '#e2e8f0';
+        ctx.fillText(raider.handle, x, y + r + 15);
+        ctx.restore();
+      }
+
+      // 8. Burst Particles
+      for (const pt of state.particles) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, pt.life));
+        ctx.fillStyle = pt.color;
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 9. Floating Damage Text
+      for (const ft of state.floatTexts) {
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, ft.life);
+        ctx.font = `900 ${Math.round(28 * ft.scale)}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.fillStyle = ft.color;
+        ctx.strokeStyle = 'rgba(0,0,0,0.7)';
+        ctx.lineWidth = 4;
+        ctx.strokeText(ft.text, ft.x, ft.y);
+        ctx.fillText(ft.text, ft.x, ft.y);
+        ctx.restore();
+      }
+
+      // 10. Event Spotlight Card (Gold bordered)
+      const evX = 36, evY = 1020, evW = 648, evH = 102;
+      roundRect(evX, evY, evW, evH, 18);
+      ctx.fillStyle = 'rgba(15, 21, 36, 0.88)';
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#eab308';
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = '800 24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillText(state.lastEvent.headline, 360, evY + 36);
+
+      ctx.fillStyle = '#f1f5f9';
+      ctx.font = '600 19px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillText(state.lastEvent.sub, 360, evY + 72);
+
+      // 11. Verified Drop Ticker
+      ctx.fillStyle = '#4ade80';
+      ctx.font = '700 19px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillText(state.verifiedDrop, 360, 1156);
+
+      // 12. Frenzy Bar
+      const frX = 52, frY = 1184, frW = 616, frH = 34;
+      roundRect(frX, frY, frW, frH, 17);
+      ctx.fillStyle = 'rgba(30, 41, 59, 0.85)';
+      ctx.fill();
+
+      const frenzyActive = state.frenzyTimer > 0;
+      const frenzyFrac = frenzyActive ? Math.min(1, state.frenzyTimer / 10) : 0.12;
+      ctx.save();
+      roundRect(frX, frY, frW, frH, 17);
+      ctx.clip();
+      const fGrad = ctx.createLinearGradient(frX, 0, frX + frW, 0);
+      fGrad.addColorStop(0, frenzyActive ? '#e11d48' : '#334155');
+      fGrad.addColorStop(1, frenzyActive ? '#fb7185' : '#475569');
+      ctx.fillStyle = fGrad;
+      ctx.fillRect(frX, frY, frW * frenzyFrac, frH);
+      ctx.restore();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 17px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+      ctx.fillText(
+        frenzyActive
+          ? `🔥 FRENZY ACTIVE (${state.frenzyTimer.toFixed(1)}s) — TAP LIKES!`
+          : '❤️ TAP LIKES TO TRIGGER FREE FRENZY!',
+        360,
+        frY + frH / 2 + 1
+      );
+
+      ctx.restore();
+    }
+
+    // =========================================================================
+    // MAIN LOOP (60fps + Auto-Sim + 100-Player Rush)
+    // =========================================================================
+    let lastTime = performance.now();
+    let fpsFrames = 0;
+    let fpsLast = performance.now();
+    let autoSimAccum = 0;
+    let rushAccum = 0;
+
+    function tick(now) {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      const tSec = now / 1000;
+
+      // FPS counter
+      fpsFrames++;
+      if (now - fpsLast >= 500) {
+        const fps = Math.round((fpsFrames * 1000) / (now - fpsLast));
+        document.getElementById('fpsLabel').textContent = `${fps} FPS`;
+        fpsFrames = 0;
+        fpsLast = now;
+      }
+
+      // Decay effects
+      state.shake = Math.max(0, state.shake - dt * 32);
+      state.flash = Math.max(0, state.flash - dt * 3.5);
+      if (state.frenzyTimer > 0) state.frenzyTimer = Math.max(0, state.frenzyTimer - dt);
+      if (state.crackBannerTimer > 0) state.crackBannerTimer = Math.max(0, state.crackBannerTimer - dt);
+
+      for (const r of state.raiders.values()) {
+        if (r.pulse > 0) r.pulse = Math.max(0, r.pulse - dt * 3.2);
+      }
+
+      // Ambient particles
+      for (const p of state.ambient) {
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        if (p.y > 1290) { p.y = -10; p.x = Math.random() * 720; }
+        if (p.x < -10) p.x = 730;
+        if (p.x > 730) p.x = -10;
+      }
+
+      // Projectiles
+      for (let i = state.projectiles.length - 1; i >= 0; i--) {
+        state.projectiles[i].progress += dt * 4.5;
+        if (state.projectiles[i].progress >= 1) state.projectiles.splice(i, 1);
+      }
+
+      // Particles
+      for (let i = state.particles.length - 1; i >= 0; i--) {
+        const pt = state.particles[i];
+        pt.x += pt.vx * dt;
+        pt.y += pt.vy * dt;
+        pt.vy += 180 * dt;
+        pt.life -= dt;
+        if (pt.life <= 0) state.particles.splice(i, 1);
+      }
+
+      // Float texts
+      for (let i = state.floatTexts.length - 1; i >= 0; i--) {
+        const ft = state.floatTexts[i];
+        ft.y += ft.vy * dt;
+        ft.life -= dt * 1.1;
+        if (ft.life <= 0) state.floatTexts.splice(i, 1);
+      }
+
+      // Auto-Crowd Sim (steady stream of realistic viewer gifts)
+      if (state.autoSim) {
+        autoSimAccum += dt;
+        if (autoSimAccum >= 0.55) {
+          autoSimAccum = 0;
+          const id = String(1 + Math.floor(Math.random() * 25)).padStart(2, '0');
+          const roll = Math.random();
+          const g = roll < 0.45 ? GIFTS[0] : roll < 0.78 ? GIFTS[1] : roll < 0.92 ? GIFTS[2] : roll < 0.98 ? GIFTS[3] : GIFTS[4];
+          sendGift(`@Raider${id}`, g);
+        }
+      }
+
+      // 100-Player Rush (fast swarm across @Raider01..@Raider100)
+      if (state.rushActive) {
+        rushAccum += dt;
+        if (rushAccum >= 0.08) {
+          rushAccum = 0;
+          const id = String(1 + Math.floor(Math.random() * 100)).padStart(2, '0');
+          const roll = Math.random();
+          if (roll < 0.08) {
+            triggerLikes(`@Raider${id}`, 250);
+          } else {
+            const g = roll < 0.45 ? GIFTS[1] : roll < 0.80 ? GIFTS[2] : roll < 0.95 ? GIFTS[3] : GIFTS[4];
+            sendGift(`@Raider${id}`, g);
+          }
+        }
+      }
+
+      render(tSec);
+      requestAnimationFrame(tick);
+    }
+
+    // =========================================================================
+    // INIT UI BINDINGS
+    // =========================================================================
+    function initUI() {
+      // Populate Tiers
+      const tierSelect = document.getElementById('tierSelect');
+      TIERS.forEach((tier, i) => {
+        const opt = document.createElement('option');
+        opt.value = String(i);
+        opt.textContent = tier.label;
+        tierSelect.appendChild(opt);
+      });
+      tierSelect.value = String(state.tierIndex);
+      tierSelect.addEventListener('change', (e) => {
+        state.tierIndex = Number(e.target.value);
+        resetVault();
+      });
+
+      // Skin buttons (swap live without losing HP)
+      document.querySelectorAll('.skin-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          state.skin = btn.dataset.skin;
+          document.querySelectorAll('.skin-btn').forEach(b => b.classList.toggle('active', b === btn));
+        });
+      });
+
+      // Gift buttons
+      const giftGrid = document.getElementById('giftGrid');
+      GIFTS.forEach((gift) => {
+        const btn = document.createElement('button');
+        btn.className = 'gift-btn' + (gift.isLikes ? ' frenzy-btn' : '');
+        btn.innerHTML = `
+          <span class="g-title">${gift.emoji} ${gift.name}</span>
+          <span class="g-sub">${gift.isLikes ? 'Free Frenzy' : `${formatNum(gift.coins)} ${gift.coins === 1 ? 'coin' : 'coins'}`}</span>
+        `;
+        btn.addEventListener('click', () => sendGift(getActiveHandle(), gift));
+        giftGrid.appendChild(btn);
+      });
+
+      // Exchange dropdown
+      document.getElementById('exchangeSelect').addEventListener('change', (e) => {
+        state.exchange = e.target.value;
+        updateAccountingUI();
+      });
+
+      // Header buttons
+      const btnAuto = document.getElementById('btnAutoSim');
+      btnAuto.addEventListener('click', () => {
+        state.autoSim = !state.autoSim;
+        btnAuto.textContent = state.autoSim ? '⏸ Pause Auto-Crowd' : '▶ Auto-Crowd Sim';
+      });
+
+      const btnRush = document.getElementById('btnRush');
+      btnRush.addEventListener('click', () => {
+        state.rushActive = !state.rushActive;
+        btnRush.textContent = state.rushActive ? '⏸ Stop 100-Player Rush' : '⚡ Start 100-Player Rush';
+        btnRush.classList.toggle('btn-active', state.rushActive);
+      });
+
+      const btnSfx = document.getElementById('btnSfx');
+      btnSfx.addEventListener('click', () => {
+        state.sfx = !state.sfx;
+        btnSfx.textContent = state.sfx ? '🔊 SFX: On' : '🔇 SFX: Off';
+        btnSfx.classList.toggle('btn-active', state.sfx);
+        if (state.sfx) playTone(587, 0.1, 'sine', 0.06, 880);
+      });
+
+      document.getElementById('btnReset').addEventListener('click', () => {
+        state.autoSim = false;
+        state.rushActive = false;
+        btnAuto.textContent = '▶ Auto-Crowd Sim';
+        btnRush.textContent = '⚡ Start 100-Player Rush';
+        btnRush.classList.remove('btn-active');
+        resetVault();
+      });
+
+      document.getElementById('btnExportCsv').addEventListener('click', exportIrdCsv);
+    }
+
+    spawnAmbientParticles();
+    initUI();
+    resetVault();
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>
