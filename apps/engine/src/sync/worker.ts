@@ -56,6 +56,7 @@ export interface SupabaseSyncWorkerOptions {
   getEventsLastMin?: () => number;
   getLastGiftAt?: () => string | null;
   onSwitchAdapter?: (mode: AdapterMode) => void | Promise<void>;
+  onSimControl?: (payload: Record<string, unknown>) => void | Promise<void>;
   now?: () => number;
 }
 
@@ -418,6 +419,7 @@ export class SupabaseSyncWorker {
   private readonly getEventsLastMin: () => number;
   private readonly getLastGiftAt?: () => string | null;
   private readonly onSwitchAdapter?: (mode: AdapterMode) => void | Promise<void>;
+  private readonly onSimControl?: (payload: Record<string, unknown>) => void | Promise<void>;
   private readonly now: () => number;
   private readonly startedAtMs: number;
 
@@ -451,6 +453,7 @@ export class SupabaseSyncWorker {
     this.getEventsLastMin = options.getEventsLastMin ?? (() => 0);
     this.getLastGiftAt = options.getLastGiftAt;
     this.onSwitchAdapter = options.onSwitchAdapter;
+    this.onSimControl = options.onSimControl;
     this.now = options.now ?? (() => Date.now());
     this.startedAtMs = this.now();
 
@@ -1032,6 +1035,9 @@ export class SupabaseSyncWorker {
           this.engine.applyAdminCommand(cmd);
           if (cmd.commandType === 'switch_adapter' && this.onSwitchAdapter) {
             await this.onSwitchAdapter(cmd.payload.mode as AdapterMode);
+          }
+          if (cmd.commandType === 'sim_control' && this.onSimControl) {
+            await this.onSimControl(cmd.payload);
           }
           this.appliedAwaitingAckIds.add(cmd.id);
         } catch (err) {

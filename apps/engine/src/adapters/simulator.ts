@@ -136,25 +136,99 @@ export class SimulatorAdapter implements GiftAdapter {
     });
   }
 
+  private fireModeAwareHit(handle: string, giftIndex: number): void {
+    let damageMode = 'all_gifts';
+    try {
+      const run = this.engine.getActiveRun(true);
+      if (run.status === 'celebrate' || run.status === 'completed' || run.status === 'archived') {
+        return;
+      }
+      damageMode = run.tierSnapshot.damageMode ?? 'all_gifts';
+    } catch {
+      damageMode = 'all_gifts';
+    }
+
+    if (damageMode === 'likes_only') {
+      const burst = 15 + ((giftIndex * 11) % 35);
+      this.fireLikes(handle, burst);
+      return;
+    }
+
+    if (damageMode === 'one_coin_only') {
+      this.fireSingleGift(handle, 'Rose', 1, 1);
+      return;
+    }
+
+    const gift = SIM_GIFTS[giftIndex % SIM_GIFTS.length];
+    this.fireSingleGift(handle, gift.giftName, gift.unitCoins, 1);
+  }
+
+  /**
+   * Start realistic periodic Auto-Crowd stream (`650ms` interval) if not already running.
+   */
+  startAutoCrowd(): boolean {
+    if (this.autoCrowdTimer !== null) {
+      return true;
+    }
+    this.autoCrowdTimer = setInterval(() => {
+      const handle = CROWD_HANDLES[this.crowdTick % CROWD_HANDLES.length];
+      const idx = this.crowdTick % (SIM_GIFTS.length - 1);
+      this.crowdTick += 1;
+      this.fireModeAwareHit(handle, idx);
+    }, AUTO_CROWD_INTERVAL_MS);
+    return true;
+  }
+
+  /**
+   * Stop Auto-Crowd stream if running.
+   */
+  stopAutoCrowd(): boolean {
+    if (this.autoCrowdTimer !== null) {
+      clearInterval(this.autoCrowdTimer);
+      this.autoCrowdTimer = null;
+    }
+    return false;
+  }
+
   /**
    * Toggle realistic periodic Auto-Crowd gift stream (`650ms` interval).
    * Returns `true` when active, `false` when stopped.
    */
   toggleAutoCrowd(): boolean {
     if (this.autoCrowdTimer !== null) {
-      clearInterval(this.autoCrowdTimer);
-      this.autoCrowdTimer = null;
-      return false;
+      return this.stopAutoCrowd();
     }
+    return this.startAutoCrowd();
+  }
 
-    this.autoCrowdTimer = setInterval(() => {
-      const handle = CROWD_HANDLES[this.crowdTick % CROWD_HANDLES.length];
-      const gift = SIM_GIFTS[this.crowdTick % (SIM_GIFTS.length - 1)];
-      this.crowdTick += 1;
-      this.fireSingleGift(handle, gift.giftName, gift.unitCoins, 1);
-    }, AUTO_CROWD_INTERVAL_MS);
-
+  /**
+   * Start 100-player rush (`@Raider01`..`@Raider100`, `180ms` interval, 2 hits/tick) if not already running.
+   */
+  startRush100(): boolean {
+    if (this.rush100Timer !== null) {
+      return true;
+    }
+    this.rush100Timer = setInterval(() => {
+      for (let i = 0; i < RUSH_100_GIFTS_PER_TICK; i += 1) {
+        const playerNum = (this.rushPlayerCursor % RUSH_100_PLAYER_COUNT) + 1;
+        const handle = `@Raider${String(playerNum).padStart(2, '0')}`;
+        const giftIdx = this.rushPlayerCursor + i;
+        this.rushPlayerCursor += 1;
+        this.fireModeAwareHit(handle, giftIdx);
+      }
+    }, RUSH_100_INTERVAL_MS);
     return true;
+  }
+
+  /**
+   * Stop 100-player rush if running.
+   */
+  stopRush100(): boolean {
+    if (this.rush100Timer !== null) {
+      clearInterval(this.rush100Timer);
+      this.rush100Timer = null;
+    }
+    return false;
   }
 
   /**
@@ -163,21 +237,8 @@ export class SimulatorAdapter implements GiftAdapter {
    */
   toggleRush100(): boolean {
     if (this.rush100Timer !== null) {
-      clearInterval(this.rush100Timer);
-      this.rush100Timer = null;
-      return false;
+      return this.stopRush100();
     }
-
-    this.rush100Timer = setInterval(() => {
-      for (let i = 0; i < RUSH_100_GIFTS_PER_TICK; i += 1) {
-        const playerNum = (this.rushPlayerCursor % RUSH_100_PLAYER_COUNT) + 1;
-        const handle = `@Raider${String(playerNum).padStart(2, '0')}`;
-        const gift = SIM_GIFTS[(this.rushPlayerCursor + i) % SIM_GIFTS.length];
-        this.rushPlayerCursor += 1;
-        this.fireSingleGift(handle, gift.giftName, gift.unitCoins, 1);
-      }
-    }, RUSH_100_INTERVAL_MS);
-
-    return true;
+    return this.startRush100();
   }
 }

@@ -277,6 +277,7 @@ describe('supabase snake_case <-> camelCase mappers', () => {
       final_coins: 99,
       net_coins: 60,
       target_hp: 2600,
+      damage_mode: 'all_gifts',
       is_active: true,
       updated_at: '2026-12-06T12:00:00.000Z',
     };

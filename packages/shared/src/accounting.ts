@@ -134,8 +134,9 @@ export function calculateTierProjection(
   >,
 ): TierProjection {
   const coinsBudget = tier.mvpCoins + tier.finalCoins + tier.netCoins;
+  const isLikesOnly = tier.damageMode === 'likes_only';
   const economics = calculateVaultEconomics({
-    coinsInMain: tier.targetHp,
+    coinsInMain: isLikesOnly ? 0 : tier.targetHp,
     coinsInOt: 0,
     coinsBudget,
     nzdPerUsd: settings.nzdPerUsd,
@@ -144,7 +145,7 @@ export function calculateTierProjection(
     accLevyRate: settings.nzAccLevyRate,
   });
   const breakevenHp =
-    settings.exchangeYieldRate > 0
+    !isLikesOnly && settings.exchangeYieldRate > 0
       ? Math.ceil(coinsBudget / settings.exchangeYieldRate)
       : 0;
 
@@ -154,7 +155,9 @@ export function calculateTierProjection(
     tierName: tier.name,
     targetHp: tier.targetHp,
     breakevenHp,
-    isUnderfunded: economics.preTaxNetNzd < 0 || tier.targetHp < breakevenHp,
+    isUnderfunded: isLikesOnly
+      ? coinsBudget > 0
+      : economics.preTaxNetNzd < 0 || tier.targetHp < breakevenHp,
   };
 }
 

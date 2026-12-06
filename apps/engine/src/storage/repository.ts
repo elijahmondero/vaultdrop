@@ -447,7 +447,7 @@ export class VaultRepository {
   recordGiftAtomically(params: {
     run: VaultRun;
     gift: GiftEvent;
-    raiderDelta: {
+    raiderDelta?: {
       handle: string;
       tiktokUserId: string;
       dmg: number;
@@ -490,15 +490,17 @@ export class VaultRepository {
           throw new DuplicateGiftRollback();
         }
 
-        const normalizedHitAt = normalizeIso(params.raiderDelta.hitAt);
-        this.upsertRaiderStmt.run(
-          params.run.id,
-          params.raiderDelta.handle,
-          params.raiderDelta.tiktokUserId,
-          params.raiderDelta.dmg,
-          normalizedHitAt,
-          normalizedHitAt,
-        );
+        if (params.raiderDelta) {
+          const normalizedHitAt = normalizeIso(params.raiderDelta.hitAt);
+          this.upsertRaiderStmt.run(
+            params.run.id,
+            params.raiderDelta.handle,
+            params.raiderDelta.tiktokUserId,
+            params.raiderDelta.dmg,
+            normalizedHitAt,
+            normalizedHitAt,
+          );
+        }
 
         if (params.enqueueSync) {
           const nowIso = new Date().toISOString();
@@ -514,6 +516,38 @@ export class VaultRepository {
       }
       throw error;
     }
+  }
+
+  /**
+   * Atomically persist likes-only damage onto a vault run and raider leaderboard
+   * without creating a synthetic `gift_events` row (preserving 100% IRD coin accuracy).
+   */
+  recordLikeDamageAtomically(params: {
+    run: VaultRun;
+    raiderDelta: {
+      handle: string;
+      tiktokUserId: string;
+      dmg: number;
+      hitAt: string;
+    };
+    enqueueSync: boolean;
+  }): void {
+    this.runInTransaction(() => {
+      this.upsertRun(params.run);
+      const normalizedHitAt = normalizeIso(params.raiderDelta.hitAt);
+      this.upsertRaiderStmt.run(
+        params.run.id,
+        params.raiderDelta.handle,
+        params.raiderDelta.tiktokUserId,
+        params.raiderDelta.dmg,
+        normalizedHitAt,
+        normalizedHitAt,
+      );
+      if (params.enqueueSync) {
+        const nowIso = new Date().toISOString();
+        this.insertOutbox('vault_run', params.run.id, params.run, nowIso);
+      }
+    });
   }
 
   /**

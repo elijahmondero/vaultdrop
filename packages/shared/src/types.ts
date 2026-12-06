@@ -22,6 +22,8 @@ export type PayoutRole = 'mvp' | 'final_blow' | 'network_bonus';
 
 export type PayoutStatus = 'pending' | 'gifted' | 'verified' | 'void';
 
+export type DamageMode = 'all_gifts' | 'likes_only' | 'one_coin_only';
+
 export type AdminCommandType =
   | 'swap_skin'
   | 'queue_tier'
@@ -29,7 +31,8 @@ export type AdminCommandType =
   | 'start_next_vault'
   | 'broadcast_verified_drop'
   | 'switch_adapter'
-  | 'simulate_gift';
+  | 'simulate_gift'
+  | 'sim_control';
 
 export interface VaultTier {
   id: string;
@@ -41,6 +44,7 @@ export interface VaultTier {
   finalCoins: number;
   netCoins: number;
   targetHp: number;
+  damageMode?: DamageMode;
   isActive: boolean;
   updatedAt?: string;
 }
@@ -174,6 +178,7 @@ export interface OverlaySnapshot {
   vaultCode: string;
   tierId: string;
   tierName: string;
+  damageMode?: DamageMode;
   prizeName: string;
   mvpCoins: number;
   finalName: string;
@@ -194,6 +199,7 @@ export interface OverlaySnapshot {
   raiders: OverlayRaider[];
   verifiedTicker: Array<{ handle: string; prize: string }>;
   queuedTierId: string | null;
+  queuedTierName?: string | null;
   pausedForManualStart: boolean;
 }
 
@@ -209,6 +215,7 @@ export type OverlayDeltaEvent =
         unitCoins: number;
         deltaCount: number;
         totalCoins: number;
+        damageAmount?: number;
         phase: 'active' | 'overtime';
         damageDealt: number;
         overtimeCoins: number;

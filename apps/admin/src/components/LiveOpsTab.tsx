@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import {
-  DEFAULT_TIERS,
+  ALL_DEFAULT_TIERS,
   type AdapterMode,
   type AdminCommand,
   type AdminSettings,
+  type DamageMode,
   type EngineAlert,
   type EngineHeartbeat,
   type SkinKey,
@@ -11,7 +12,11 @@ import {
   type VaultRun,
   type VaultTier,
 } from '@vaultdrop/shared';
-import { acknowledgeAlert, sendAdminCommand } from '../lib/supabase';
+import {
+  acknowledgeAlert,
+  sendAdminCommand,
+  updateAdminSettings,
+} from '../lib/supabase';
 
 interface LiveOpsTabProps {
   heartbeat: EngineHeartbeat | null;
@@ -77,6 +82,12 @@ const ALERT_BADGE: Record<EngineAlert['severity'], string> = {
   info: 'border-blue-500/40 bg-blue-500/15 text-blue-300',
 };
 
+const DAMAGE_MODE_TAG: Record<DamageMode, string> = {
+  all_gifts: '',
+  likes_only: ' • Likes Only (No Reward)',
+  one_coin_only: ' • 1-Coin Only',
+};
+
 export function LiveOpsTab({
   heartbeat,
   activeRun,
@@ -88,8 +99,8 @@ export function LiveOpsTab({
 }: LiveOpsTabProps) {
   const availableTiers =
     tiers.length > 0
-      ? tiers.filter((t) => t.isActive)
-      : Object.values(DEFAULT_TIERS);
+      ? [...tiers].filter((t) => t.isActive).sort((a, b) => a.sortOrder - b.sortOrder)
+      : Object.values(ALL_DEFAULT_TIERS).sort((a, b) => a.sortOrder - b.sortOrder);
 
   const [selectedTierId, setSelectedTierId] = useState<string>(
     settings?.activeTierId ?? availableTiers[0]?.id ?? 'galaxy',
@@ -135,6 +146,30 @@ export function LiveOpsTab({
       setFeedback({
         type: 'err',
         text: err instanceof Error ? err.message : 'Failed to queue command.',
+      });
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleToggleAutoRollover = async () => {
+    const nextVal = !(settings?.autoRolloverNextVault ?? true);
+    setBusyAction('toggle_rollover');
+    setFeedback(null);
+    try {
+      await updateAdminSettings({ autoRolloverNextVault: nextVal });
+      setFeedback({
+        type: 'ok',
+        text: nextVal
+          ? 'Auto-Rollover enabled: next queued vault will open automatically after Celebrate.'
+          : 'Rollover paused: stream will stop on the Celebrate screen after this vault until you click Start Next Vault.',
+      });
+      await onRefresh();
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text:
+          err instanceof Error ? err.message : 'Failed to update rollover setting.',
       });
     } finally {
       setBusyAction(null);
@@ -231,20 +266,28 @@ export function LiveOpsTab({
                   </div>
                 </div>
                 <div className="text-right text-xs text-[#9aa3b5]">
-                  <div>
-                    MVP Prize:{' '}
-                    <span className="text-[#fbbf24] font-semibold">
-                      {activeRun.tierSnapshot.prizeName} (
-                      {activeRun.tierSnapshot.mvpCoins.toLocaleString('en-US')})
-                    </span>
-                  </div>
-                  <div>
-                    Final Blow:{' '}
-                    <span className="text-blue-300 font-semibold">
-                      {activeRun.tierSnapshot.finalName} (
-                      {activeRun.tierSnapshot.finalCoins.toLocaleString('en-US')})
-                    </span>
-                  </div>
+                  {activeRun.tierSnapshot.damageMode === 'likes_only' ? (
+                    <div className="text-pink-300 font-semibold">
+                      Likes-Only Warm-Up • Ranking Only (No Reward)
+                    </div>
+                  ) : (
+                    <>
+                      <div>
+                        MVP Prize:{' '}
+                        <span className="text-[#fbbf24] font-semibold">
+                          {activeRun.tierSnapshot.prizeName} (
+                          {activeRun.tierSnapshot.mvpCoins.toLocaleString('en-US')})
+                        </span>
+                      </div>
+                      <div>
+                        Final Blow:{' '}
+                        <span className="text-blue-300 font-semibold">
+                          {activeRun.tierSnapshot.finalName} (
+                          {activeRun.tierSnapshot.finalCoins.toLocaleString('en-US')})
+                        </span>
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -397,7 +440,9 @@ export function LiveOpsTab({
                 >
                   {availableTiers.map((tier) => (
                     <option key={tier.id} value={tier.id}>
-                      {tier.name} ({tier.targetHp.toLocaleString('en-US')} HP)
+                      {tier.name} ({tier.targetHp.toLocaleString('en-US')}{' '}
+                      {tier.damageMode === 'likes_only' ? 'Likes' : 'HP'}
+                      {DAMAGE_MODE_TAG[tier.damageMode ?? 'all_gifts']})
                     </option>
                   ))}
                 </select>
@@ -416,10 +461,27 @@ export function LiveOpsTab({
                 >
                   Queue Tier
                 </button>
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() =>
+                    void dispatchCommand(
+                      'clear_queue',
+                      'queue_tier',
+                      { tierId: null },
+                      'Cleared queued next tier.',
+                    )
+                  }
+                  className="rounded-lg border border-[#252a38] bg-[#10131b] hover:border-[#363e52] px-2.5 py-2 text-xs font-medium text-[#9aa3b5] hover:text-[#f3f5f9] whitespace-nowrap cursor-pointer disabled:opacity-50"
+                  title="Clear any pending queued tier switch"
+                >
+                  Clear
+                </button>
               </div>
               <p className="text-[11px] text-[#6c7589]">
-                Applies immediately if vault has 0 coins; otherwise queued for next
-                vault.
+                Applies immediately if vault has 0 damage; otherwise shows a{' '}
+                <strong className="text-[#9aa3b5]">NEXT: ...</strong> badge on
+                the overlay and switches automatically after Celebrate.
               </p>
             </div>
 
@@ -462,6 +524,45 @@ export function LiveOpsTab({
                 totals.
               </p>
             </div>
+          </div>
+
+          {/* Rollover Pause / Auto-Continue Control */}
+          <div className="rounded-lg border border-[#252a38] bg-[#10131b] px-3.5 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="text-xs font-semibold text-[#f3f5f9] flex items-center gap-2">
+                <span>Vault Rollover Queue</span>
+                <span
+                  className={`rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                    (settings?.autoRolloverNextVault ?? true)
+                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                      : 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                  }`}
+                >
+                  {(settings?.autoRolloverNextVault ?? true)
+                    ? 'AUTO-ROLLOVER ON'
+                    : 'PAUSED AFTER THIS VAULT'}
+                </span>
+              </div>
+              <p className="text-[11px] text-[#6c7589]">
+                {(settings?.autoRolloverNextVault ?? true)
+                  ? 'After Celebrate ends, the queued tier (or same tier) spawns automatically.'
+                  : 'Engine will stop on the Celebrate screen after this vault until you click Start Next Vault.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={busyAction !== null}
+              onClick={() => void handleToggleAutoRollover()}
+              className={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+                (settings?.autoRolloverNextVault ?? true)
+                  ? 'border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-200'
+                  : 'border-emerald-500/40 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-200'
+              }`}
+            >
+              {(settings?.autoRolloverNextVault ?? true)
+                ? '⏸ Pause After This Vault'
+                : '▶ Resume Auto-Rollover'}
+            </button>
           </div>
 
           {/* Vault Actions */}
@@ -569,6 +670,108 @@ export function LiveOpsTab({
               className="w-40 rounded-lg border border-[#252a38] bg-[#10131b] px-2.5 py-1.5 text-xs text-[#f3f5f9] focus:border-violet-500 focus:outline-none disabled:opacity-50"
             />
           </div>
+        </div>
+
+        {/* 100-Player Rush, Auto-Crowd & Likes Sim Controls */}
+        <div className="flex flex-wrap items-center gap-2 border-b border-[#252a38] pb-3.5">
+          <button
+            type="button"
+            disabled={!isSimulatorActive || busyAction !== null}
+            onClick={() =>
+              void dispatchCommand(
+                'sim:start_rush_100',
+                'sim_control',
+                { action: 'start_rush_100' },
+                '[SIM] Started 100-Player Rush (@Raider01..@Raider100).',
+              )
+            }
+            className="rounded-lg border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-amber-200 transition-colors cursor-pointer"
+          >
+            🔥 Start 100-Player Rush
+          </button>
+          <button
+            type="button"
+            disabled={!isSimulatorActive || busyAction !== null}
+            onClick={() =>
+              void dispatchCommand(
+                'sim:stop_rush_100',
+                'sim_control',
+                { action: 'stop_rush_100' },
+                '[SIM] Stopped 100-Player Rush.',
+              )
+            }
+            className="rounded-lg border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-rose-200 transition-colors cursor-pointer"
+          >
+            ⏹ Stop 100-Player Rush
+          </button>
+          <button
+            type="button"
+            disabled={!isSimulatorActive || busyAction !== null}
+            onClick={() =>
+              void dispatchCommand(
+                'sim:start_auto_crowd',
+                'sim_control',
+                { action: 'start_auto_crowd' },
+                '[SIM] Started Auto-Crowd stream.',
+              )
+            }
+            className="rounded-lg border border-violet-500/40 bg-violet-500/15 hover:bg-violet-500/25 disabled:cursor-not-allowed disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-violet-200 transition-colors cursor-pointer"
+          >
+            👥 Start Auto-Crowd
+          </button>
+          <button
+            type="button"
+            disabled={!isSimulatorActive || busyAction !== null}
+            onClick={() =>
+              void dispatchCommand(
+                'sim:stop_auto_crowd',
+                'sim_control',
+                { action: 'stop_auto_crowd' },
+                '[SIM] Stopped Auto-Crowd stream.',
+              )
+            }
+            className="rounded-lg border border-[#363e52] bg-[#10131b] hover:bg-[#191d28] disabled:cursor-not-allowed disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-[#9aa3b5] transition-colors cursor-pointer"
+          >
+            ⏹ Stop Crowd
+          </button>
+          <button
+            type="button"
+            disabled={!isSimulatorActive || busyAction !== null}
+            onClick={() =>
+              void dispatchCommand(
+                'sim:likes_250',
+                'sim_control',
+                {
+                  action: 'fire_likes',
+                  handle: simHandle.trim() || '@SimRaider',
+                  count: 250,
+                },
+                `[SIM] Sent +250 Likes from ${simHandle.trim() || '@SimRaider'}.`,
+              )
+            }
+            className="rounded-lg border border-pink-500/40 bg-pink-500/15 hover:bg-pink-500/25 disabled:cursor-not-allowed disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-pink-200 transition-colors cursor-pointer"
+          >
+            ❤️ +250 Likes
+          </button>
+          <button
+            type="button"
+            disabled={!isSimulatorActive || busyAction !== null}
+            onClick={() =>
+              void dispatchCommand(
+                'sim:likes_1000',
+                'sim_control',
+                {
+                  action: 'fire_likes',
+                  handle: simHandle.trim() || '@SimRaider',
+                  count: 1000,
+                },
+                `[SIM] Sent +1,000 Likes from ${simHandle.trim() || '@SimRaider'}.`,
+              )
+            }
+            className="rounded-lg border border-pink-500/40 bg-pink-500/15 hover:bg-pink-500/25 disabled:cursor-not-allowed disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-pink-200 transition-colors cursor-pointer"
+          >
+            ❤️ +1,000 Likes
+          </button>
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">

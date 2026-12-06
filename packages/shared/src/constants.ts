@@ -9,6 +9,38 @@ export const EXCHANGE_YIELD_RATES: Readonly<Record<ExchangeYieldMode, number>> =
   cashout_gst: 0.4,
 };
 
+export const WARMUP_TIERS: {
+  likes_warmup: VaultTier;
+  rose_trial: VaultTier;
+} = {
+  likes_warmup: {
+    id: 'likes_warmup',
+    sortOrder: -1,
+    name: 'Free Likes Vault',
+    prizeName: 'Ranking Only',
+    mvpCoins: 0,
+    finalName: 'Final Tap',
+    finalCoins: 0,
+    netCoins: 0,
+    targetHp: 5000,
+    damageMode: 'likes_only',
+    isActive: true,
+  },
+  rose_trial: {
+    id: 'rose_trial',
+    sortOrder: 0,
+    name: '1-Coin Rose Vault',
+    prizeName: 'Doughnut',
+    mvpCoins: 30,
+    finalName: 'Rose',
+    finalCoins: 1,
+    netCoins: 5,
+    targetHp: 100,
+    damageMode: 'one_coin_only',
+    isActive: true,
+  },
+};
+
 export const DEFAULT_TIERS: {
   galaxy: VaultTier;
   whale: VaultTier;
@@ -26,6 +58,7 @@ export const DEFAULT_TIERS: {
     finalCoins: 99,
     netCoins: 60,
     targetHp: 2600,
+    damageMode: 'all_gifts',
     isActive: true,
   },
   whale: {
@@ -38,6 +71,7 @@ export const DEFAULT_TIERS: {
     finalCoins: 199,
     netCoins: 150,
     targetHp: 5600,
+    damageMode: 'all_gifts',
     isActive: true,
   },
   interstellar: {
@@ -50,6 +84,7 @@ export const DEFAULT_TIERS: {
     finalCoins: 500,
     netCoins: 800,
     targetHp: 26000,
+    damageMode: 'all_gifts',
     isActive: true,
   },
   lion: {
@@ -62,6 +97,7 @@ export const DEFAULT_TIERS: {
     finalCoins: 1000,
     netCoins: 2500,
     targetHp: 78000,
+    damageMode: 'all_gifts',
     isActive: true,
   },
   ttu: {
@@ -74,8 +110,14 @@ export const DEFAULT_TIERS: {
     finalCoins: 2150,
     netCoins: 4851,
     targetHp: 123000,
+    damageMode: 'all_gifts',
     isActive: true,
   },
+};
+
+export const ALL_DEFAULT_TIERS: Record<string, VaultTier> = {
+  ...WARMUP_TIERS,
+  ...DEFAULT_TIERS,
 };
 
 export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {

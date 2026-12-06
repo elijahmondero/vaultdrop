@@ -4,8 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import {
+  ALL_DEFAULT_TIERS,
   DEFAULT_ADMIN_SETTINGS,
-  DEFAULT_TIERS,
   type AdapterMode,
   type OverlayDeltaEvent,
 } from '@vaultdrop/shared';
@@ -44,7 +44,7 @@ async function main(): Promise<void> {
   const repo = new VaultRepository(db);
   const engine = new VaultEngine(
     repo,
-    DEFAULT_TIERS,
+    ALL_DEFAULT_TIERS,
     { ...DEFAULT_ADMIN_SETTINGS },
     { adapterMode: config.adapterMode },
   );
@@ -85,6 +85,12 @@ async function main(): Promise<void> {
       syncWorker?.recordAlert(severity, 'tiktok', msg, ctx, `adapter:${mode}:${severity}`);
     };
 
+  const simulatorAdapter = new SimulatorAdapter({
+    engine,
+    logger,
+    username: config.tiktokUsername || 'simulator',
+  });
+
   const adapters: Record<AdapterMode, GiftAdapter> = {
     tiktok_connector: new TikTokConnectorAdapter({
       username: config.tiktokUsername,
@@ -101,11 +107,7 @@ async function main(): Promise<void> {
       logger,
       onAlert: createAlertForwarder('tikfinity'),
     }),
-    simulator: new SimulatorAdapter({
-      engine,
-      logger,
-      username: config.tiktokUsername || 'simulator',
-    }),
+    simulator: simulatorAdapter,
   };
 
   let activeMode: AdapterMode = config.adapterMode;
@@ -159,6 +161,50 @@ async function main(): Promise<void> {
       ? createSupabaseTransport(config.supabaseUrl, config.supabaseServiceRoleKey)
       : null;
 
+  const handleSimControl = (payload: Record<string, unknown>): void => {
+    if (activeMode !== 'simulator') {
+      throw new Error('sim_control is rejected while live adapter mode is active');
+    }
+    const action = String(payload.action ?? '');
+    switch (action) {
+      case 'start_rush_100':
+        simulatorAdapter.startRush100();
+        logger.info('system', 'Simulator 100-player rush started');
+        return;
+      case 'stop_rush_100':
+        simulatorAdapter.stopRush100();
+        logger.info('system', 'Simulator 100-player rush stopped');
+        return;
+      case 'start_auto_crowd':
+        simulatorAdapter.startAutoCrowd();
+        logger.info('system', 'Simulator auto-crowd started');
+        return;
+      case 'stop_auto_crowd':
+        simulatorAdapter.stopAutoCrowd();
+        logger.info('system', 'Simulator auto-crowd stopped');
+        return;
+      case 'stop_all':
+        simulatorAdapter.stopRush100();
+        simulatorAdapter.stopAutoCrowd();
+        logger.info('system', 'Simulator loops stopped');
+        return;
+      case 'fire_likes': {
+        const handle =
+          typeof payload.handle === 'string' && payload.handle.trim()
+            ? payload.handle.trim()
+            : '@SimViewer';
+        const count = Number(payload.count ?? 250);
+        if (!Number.isFinite(count) || count <= 0) {
+          throw new Error('fire_likes requires positive count');
+        }
+        simulatorAdapter.fireLikes(handle, Math.floor(count));
+        return;
+      }
+      default:
+        throw new Error(`Unknown sim_control action: ${action}`);
+    }
+  };
+
   syncWorker = new SupabaseSyncWorker({
     repo,
     engine,
@@ -170,6 +216,7 @@ async function main(): Promise<void> {
     getEventsLastMin,
     getLastGiftAt: () => lastGiftAtIso,
     onSwitchAdapter: handleSwitchAdapter,
+    onSimControl: handleSimControl,
   });
 
   const server = createLocalOverlayServer({

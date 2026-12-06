@@ -5,6 +5,7 @@ import {
   type AdapterMode,
   type AdminCommand,
   type AdminSettings,
+  type DamageMode,
   type GiftEvent,
   type OverlayDeltaEvent,
   type OverlaySnapshot,
@@ -163,6 +164,10 @@ export class VaultEngine extends EventEmitter {
 
   private getOvertimeDurationSec(slot: SlotState): number {
     return slot.isSimulated ? this.simOvertimeDurationSec : this.settings.overtimeDurationSec;
+  }
+
+  private getDamageMode(run: VaultRun): DamageMode {
+    return run.tierSnapshot.damageMode ?? 'all_gifts';
   }
 
   private emitOverlay(event: OverlayDeltaEvent): void {
@@ -403,57 +408,65 @@ export class VaultEngine extends EventEmitter {
 
     const occurredMs = input.occurredAt ? input.occurredAt.getTime() : this.now();
     const occurredAtIso = new Date(occurredMs).toISOString();
-    const totalCoins = Math.floor(input.unitCoins) * Math.floor(input.deltaCount);
+    const unitCoinsInt = Math.floor(input.unitCoins);
+    const deltaCountInt = Math.floor(input.deltaCount);
+    const totalCoins = unitCoinsInt * deltaCountInt;
     const giftPhase: 'active' | 'overtime' = slot.run.status === 'overtime' ? 'overtime' : 'active';
     const handle = input.handle.trim() || input.tiktokUserId;
     const prevMvpHandle = slot.run.mvpHandle;
+    const damageMode = this.getDamageMode(slot.run);
+    const dealsDamage =
+      damageMode === 'all_gifts' || (damageMode === 'one_coin_only' && unitCoinsInt === 1);
 
     // Build candidate raider list without mutating live state prior to DB commit
     const candidateRaiders = slot.raiders.map((r) => ({ ...r }));
-    const existingRaider = candidateRaiders.find((r) => r.handle === handle);
-    if (existingRaider) {
-      existingRaider.tiktokUserId = input.tiktokUserId;
-      existingRaider.dmg += totalCoins;
-      if (totalCoins > 0) {
-        existingRaider.firstReachedAt = occurredAtIso;
-      }
-      existingRaider.lastHitAt = occurredAtIso;
-    } else {
-      candidateRaiders.push({
-        handle,
-        tiktokUserId: input.tiktokUserId,
-        dmg: totalCoins,
-        firstReachedAt: occurredAtIso,
-        lastHitAt: occurredAtIso,
-      });
-    }
-    candidateRaiders.sort(compareRaiders);
-    const topRaider = candidateRaiders[0] ?? null;
-
     const candidateRun = cloneRun(slot.run);
-    candidateRun.mvpHandle = topRaider?.handle ?? null;
-    candidateRun.mvpUserId = topRaider?.tiktokUserId ?? null;
-    candidateRun.mvpDamage = topRaider?.dmg ?? 0;
-
     let crackedNow = false;
-    if (giftPhase === 'active') {
-      const nextDamage = candidateRun.damageDealt + totalCoins;
-      if (nextDamage >= candidateRun.targetHp) {
-        const overflow = nextDamage - candidateRun.targetHp;
-        candidateRun.damageDealt = candidateRun.targetHp;
-        candidateRun.overtimeCoins += overflow;
-        candidateRun.status = 'overtime';
-        candidateRun.crackedAt = occurredAtIso;
-        candidateRun.finalBlowHandle = handle;
-        candidateRun.finalBlowUserId = input.tiktokUserId;
-        candidateRun.finalBlowGiftName = input.giftName;
-        candidateRun.finalBlowCoins = totalCoins;
-        crackedNow = true;
+
+    if (dealsDamage) {
+      const existingRaider = candidateRaiders.find((r) => r.handle === handle);
+      if (existingRaider) {
+        existingRaider.tiktokUserId = input.tiktokUserId;
+        existingRaider.dmg += totalCoins;
+        if (totalCoins > 0) {
+          existingRaider.firstReachedAt = occurredAtIso;
+        }
+        existingRaider.lastHitAt = occurredAtIso;
       } else {
-        candidateRun.damageDealt = nextDamage;
+        candidateRaiders.push({
+          handle,
+          tiktokUserId: input.tiktokUserId,
+          dmg: totalCoins,
+          firstReachedAt: occurredAtIso,
+          lastHitAt: occurredAtIso,
+        });
       }
-    } else {
-      candidateRun.overtimeCoins += totalCoins;
+      candidateRaiders.sort(compareRaiders);
+      const topRaider = candidateRaiders[0] ?? null;
+
+      candidateRun.mvpHandle = topRaider?.handle ?? null;
+      candidateRun.mvpUserId = topRaider?.tiktokUserId ?? null;
+      candidateRun.mvpDamage = topRaider?.dmg ?? 0;
+
+      if (giftPhase === 'active') {
+        const nextDamage = candidateRun.damageDealt + totalCoins;
+        if (nextDamage >= candidateRun.targetHp) {
+          const overflow = nextDamage - candidateRun.targetHp;
+          candidateRun.damageDealt = candidateRun.targetHp;
+          candidateRun.overtimeCoins += overflow;
+          candidateRun.status = 'overtime';
+          candidateRun.crackedAt = occurredAtIso;
+          candidateRun.finalBlowHandle = handle;
+          candidateRun.finalBlowUserId = input.tiktokUserId;
+          candidateRun.finalBlowGiftName = input.giftName;
+          candidateRun.finalBlowCoins = totalCoins;
+          crackedNow = true;
+        } else {
+          candidateRun.damageDealt = nextDamage;
+        }
+      } else {
+        candidateRun.overtimeCoins += totalCoins;
+      }
     }
 
     const giftEvent: GiftEvent = {
@@ -464,8 +477,8 @@ export class VaultEngine extends EventEmitter {
       handle,
       giftId: input.giftId,
       giftName: input.giftName,
-      deltaCount: Math.floor(input.deltaCount),
-      unitCoins: Math.floor(input.unitCoins),
+      deltaCount: deltaCountInt,
+      unitCoins: unitCoinsInt,
       totalCoins,
       phase: giftPhase,
       isSimulated: slot.isSimulated,
@@ -478,12 +491,16 @@ export class VaultEngine extends EventEmitter {
     const committed = this.repo.recordGiftAtomically({
       run: candidateRun,
       gift: giftEvent,
-      raiderDelta: {
-        handle,
-        tiktokUserId: input.tiktokUserId,
-        dmg: totalCoins,
-        hitAt: occurredAtIso,
-      },
+      ...(dealsDamage
+        ? {
+            raiderDelta: {
+              handle,
+              tiktokUserId: input.tiktokUserId,
+              dmg: totalCoins,
+              hitAt: occurredAtIso,
+            },
+          }
+        : {}),
       enqueueSync: !slot.isSimulated,
     });
 
@@ -493,6 +510,15 @@ export class VaultEngine extends EventEmitter {
         reason: 'duplicate',
         runId: slot.run.id,
         phase: slot.run.status,
+      };
+    }
+
+    if (!dealsDamage) {
+      return {
+        accepted: true,
+        runId: candidateRun.id,
+        phase: candidateRun.status,
+        crackedNow: false,
       };
     }
 
@@ -526,6 +552,7 @@ export class VaultEngine extends EventEmitter {
         unitCoins: giftEvent.unitCoins,
         deltaCount: giftEvent.deltaCount,
         totalCoins,
+        damageAmount: totalCoins,
         phase: giftPhase,
         damageDealt: candidateRun.damageDealt,
         overtimeCoins: candidateRun.overtimeCoins,
@@ -558,9 +585,16 @@ export class VaultEngine extends EventEmitter {
 
   /**
    * Accumulate free viewer likes on the active slot and trigger a 6.0s Community
-   * Frenzy whenever 1,000 likes are reached without altering HP or damage.
+   * Frenzy whenever 1,000 likes are reached. When the active vault uses `likes_only`
+   * damage mode (ranking-only warm-up), each like also deals 1 DMG without creating
+   * synthetic coin/gift revenue rows.
    */
-  ingestLikes(input: { handle: string; count: number; isSimulated: boolean }): void {
+  ingestLikes(input: {
+    handle: string;
+    count: number;
+    isSimulated: boolean;
+    tiktokUserId?: string;
+  }): void {
     const live = this.requireHydratedLiveSlot();
     if (input.isSimulated !== this.isSandboxMode()) {
       return;
@@ -569,14 +603,20 @@ export class VaultEngine extends EventEmitter {
       return;
     }
 
+    const likeCount = Math.floor(input.count);
+    if (likeCount <= 0) {
+      return;
+    }
+
     const slot = this.isSandboxMode() ? this.ensureSandboxSlot() : live;
-    slot.likes += Math.floor(input.count);
+    const nowMs = this.now();
+    slot.likes += likeCount;
 
     let triggeredFrenzy = false;
     while (slot.likes >= LIKES_PER_FRENZY) {
       slot.likes -= LIKES_PER_FRENZY;
       slot.frenzyLeftSec = FRENZY_DURATION_SEC;
-      slot.lastTickMs = Math.max(slot.lastTickMs, this.now());
+      slot.lastTickMs = Math.max(slot.lastTickMs, nowMs);
       triggeredFrenzy = true;
     }
 
@@ -585,6 +625,124 @@ export class VaultEngine extends EventEmitter {
       this.emitOverlay({
         type: 'frenzy_start',
         data: { durationSec: FRENZY_DURATION_SEC, likes: slot.likes },
+      });
+    }
+
+    if (
+      this.getDamageMode(slot.run) !== 'likes_only' ||
+      (slot.run.status !== 'active' && slot.run.status !== 'overtime')
+    ) {
+      return;
+    }
+
+    const occurredAtIso = new Date(nowMs).toISOString();
+    const handle = input.handle.trim() || '@Tapper';
+    const tiktokUserId = input.tiktokUserId?.trim() || `like:${handle}`;
+    const likePhase: 'active' | 'overtime' = slot.run.status === 'overtime' ? 'overtime' : 'active';
+    const prevMvpHandle = slot.run.mvpHandle;
+
+    const candidateRaiders = slot.raiders.map((r) => ({ ...r }));
+    const existingRaider = candidateRaiders.find((r) => r.handle === handle);
+    if (existingRaider) {
+      existingRaider.tiktokUserId = tiktokUserId;
+      existingRaider.dmg += likeCount;
+      existingRaider.firstReachedAt = occurredAtIso;
+      existingRaider.lastHitAt = occurredAtIso;
+    } else {
+      candidateRaiders.push({
+        handle,
+        tiktokUserId,
+        dmg: likeCount,
+        firstReachedAt: occurredAtIso,
+        lastHitAt: occurredAtIso,
+      });
+    }
+    candidateRaiders.sort(compareRaiders);
+    const topRaider = candidateRaiders[0] ?? null;
+
+    const candidateRun = cloneRun(slot.run);
+    candidateRun.mvpHandle = topRaider?.handle ?? null;
+    candidateRun.mvpUserId = topRaider?.tiktokUserId ?? null;
+    candidateRun.mvpDamage = topRaider?.dmg ?? 0;
+
+    let crackedNow = false;
+    if (likePhase === 'active') {
+      const nextDamage = candidateRun.damageDealt + likeCount;
+      if (nextDamage >= candidateRun.targetHp) {
+        candidateRun.damageDealt = candidateRun.targetHp;
+        candidateRun.status = 'overtime';
+        candidateRun.crackedAt = occurredAtIso;
+        candidateRun.finalBlowHandle = handle;
+        candidateRun.finalBlowUserId = tiktokUserId;
+        candidateRun.finalBlowGiftName = 'Tap Likes';
+        candidateRun.finalBlowCoins = 0;
+        crackedNow = true;
+      } else {
+        candidateRun.damageDealt = nextDamage;
+      }
+    }
+
+    this.repo.recordLikeDamageAtomically({
+      run: candidateRun,
+      raiderDelta: {
+        handle,
+        tiktokUserId,
+        dmg: likeCount,
+        hitAt: occurredAtIso,
+      },
+      enqueueSync: !slot.isSimulated,
+    });
+
+    slot.run = candidateRun;
+    slot.raiders = candidateRaiders;
+    if (likePhase === 'active') {
+      slot.activePhaseHitHistory.push({
+        handle,
+        tiktokUserId,
+        giftName: 'Tap Likes',
+        totalCoins: 0,
+      });
+    }
+    if (crackedNow) {
+      slot.overtimeLeftSec = this.getOvertimeDurationSec(slot);
+      slot.lastTickMs = nowMs;
+    }
+
+    const dethronedHandle =
+      candidateRun.mvpHandle && prevMvpHandle && candidateRun.mvpHandle !== prevMvpHandle
+        ? prevMvpHandle
+        : null;
+
+    this.emitOverlay({
+      type: 'gift_hit',
+      data: {
+        vaultRunId: candidateRun.id,
+        handle,
+        tiktokUserId,
+        giftName: 'Tap Likes',
+        unitCoins: 0,
+        deltaCount: likeCount,
+        totalCoins: 0,
+        damageAmount: likeCount,
+        phase: likePhase,
+        damageDealt: candidateRun.damageDealt,
+        overtimeCoins: candidateRun.overtimeCoins,
+        mvpHandle: candidateRun.mvpHandle,
+        dethronedHandle,
+        finalBlowHandle: candidateRun.finalBlowHandle,
+      },
+    });
+
+    if (crackedNow) {
+      this.emitOverlay({
+        type: 'overtime_start',
+        data: {
+          vaultRunId: candidateRun.id,
+          overtimeLeftSec: slot.overtimeLeftSec,
+          finalBlowHandle: candidateRun.finalBlowHandle!,
+          finalBlowGiftName: candidateRun.finalBlowGiftName!,
+          overtimeCoins: candidateRun.overtimeCoins,
+        },
       });
     }
   }
@@ -648,6 +806,11 @@ export class VaultEngine extends EventEmitter {
       }
 
       case 'queue_tier': {
+        if (cmd.payload.tierId === null || cmd.payload.tierId === '') {
+          slot.queuedTierId = null;
+          this.emitOverlay({ type: 'snapshot', data: this.buildSnapshotForSlot(slot) });
+          return;
+        }
         const tier = this.requireTier(cmd.payload.tierId);
         if (!slot.isSimulated) {
           this.settings = { ...this.settings, activeTierId: tier.id, updatedAt: nowIso };
@@ -755,6 +918,17 @@ export class VaultEngine extends EventEmitter {
         });
         return;
       }
+
+      case 'sim_control': {
+        if (!this.isSandboxMode()) {
+          throw new Error('sim_control is rejected while live adapter mode is active');
+        }
+        const action = cmd.payload.action;
+        if (typeof action !== 'string' || !action.trim()) {
+          throw new Error('sim_control requires a non-empty action');
+        }
+        return;
+      }
     }
   }
 
@@ -772,6 +946,7 @@ export class VaultEngine extends EventEmitter {
       vaultCode: run.vaultCode,
       tierId: run.tierId,
       tierName: run.tierSnapshot.name,
+      damageMode: this.getDamageMode(run),
       prizeName: run.tierSnapshot.prizeName,
       mvpCoins: run.tierSnapshot.mvpCoins,
       finalName: run.tierSnapshot.finalName,
@@ -792,6 +967,9 @@ export class VaultEngine extends EventEmitter {
       raiders: slot.raiders.map((r) => ({ ...r })),
       verifiedTicker: slot.verifiedTicker.map((item) => ({ ...item })),
       queuedTierId: slot.queuedTierId,
+      queuedTierName: slot.queuedTierId
+        ? (this.tiers[slot.queuedTierId]?.name ?? slot.queuedTierId)
+        : null,
       pausedForManualStart: slot.pausedForManualStart,
     };
   }
@@ -936,28 +1114,30 @@ export class VaultEngine extends EventEmitter {
     const payouts: WinnerPayout[] = [];
     if (!slot.isSimulated && mvp) {
       const tier = finalizedRun.tierSnapshot;
-      const mvpSwap = computePayoutSwapCost(tier.mvpCoins, this.settings);
-      payouts.push({
-        id: crypto.randomUUID(),
-        vaultRunId: finalizedRun.id,
-        role: 'mvp',
-        winnerHandle: mvp.handle,
-        winnerTiktokId: mvp.tiktokUserId,
-        prizeGiftName: tier.prizeName,
-        prizeCoins: tier.mvpCoins,
-        status: 'pending',
-        estSwapUsd: mvpSwap.estSwapUsd,
-        estSwapNzd: mvpSwap.estSwapNzd,
-        actualSwapUsd: null,
-        actualSwapNzd: null,
-        proofNote: null,
-        createdAt: nowIso,
-        giftedAt: null,
-        verifiedAt: null,
-        updatedBy: null,
-      });
+      if (tier.mvpCoins > 0) {
+        const mvpSwap = computePayoutSwapCost(tier.mvpCoins, this.settings);
+        payouts.push({
+          id: crypto.randomUUID(),
+          vaultRunId: finalizedRun.id,
+          role: 'mvp',
+          winnerHandle: mvp.handle,
+          winnerTiktokId: mvp.tiktokUserId,
+          prizeGiftName: tier.prizeName,
+          prizeCoins: tier.mvpCoins,
+          status: 'pending',
+          estSwapUsd: mvpSwap.estSwapUsd,
+          estSwapNzd: mvpSwap.estSwapNzd,
+          actualSwapUsd: null,
+          actualSwapNzd: null,
+          proofNote: null,
+          createdAt: nowIso,
+          giftedAt: null,
+          verifiedAt: null,
+          updatedBy: null,
+        });
+      }
 
-      if (finalBlowHandle) {
+      if (finalBlowHandle && tier.finalCoins > 0) {
         const finalSwap = computePayoutSwapCost(tier.finalCoins, this.settings);
         payouts.push({
           id: crypto.randomUUID(),
@@ -993,7 +1173,7 @@ export class VaultEngine extends EventEmitter {
     slot.lastTickMs = nowMs;
 
     let verifiedDrop: { handle: string; prize: string } | undefined;
-    if (mvp) {
+    if (mvp && finalizedRun.tierSnapshot.mvpCoins > 0) {
       verifiedDrop = {
         handle: mvp.handle,
         prize: `${finalizedRun.tierSnapshot.prizeName} (${finalizedRun.tierSnapshot.mvpCoins.toLocaleString()})`,

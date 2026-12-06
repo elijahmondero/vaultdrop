@@ -162,6 +162,7 @@
     vaultRunId: '',
     vaultCode: 'VD-001',
     tierName: 'Galaxy Vault',
+    damageMode: 'all_gifts',
     prizeName: 'Galaxy',
     mvpCoins: 1000,
     finalName: 'Cap',
@@ -179,6 +180,7 @@
     frenzyTime: 0,
     mvpHandle: null,
     finalBlowHandle: null,
+    queuedTierName: null,
     pausedForManualStart: false,
     players: new Map(),
     sortedPlayers: [],
@@ -308,6 +310,7 @@
     state.vaultRunId = snap.vaultRunId || '';
     state.vaultCode = snap.vaultCode || 'VD-001';
     state.tierName = snap.tierName || 'Galaxy Vault';
+    state.damageMode = snap.damageMode || 'all_gifts';
     state.prizeName = snap.prizeName || 'Galaxy';
     state.mvpCoins = Number(snap.mvpCoins) || 0;
     state.finalName = snap.finalName || 'Cap';
@@ -340,6 +343,7 @@
     state.frenzyTime = Math.max(0, Number(snap.frenzyLeftSec) || 0);
     state.mvpHandle = snap.mvpHandle ? cleanHandle(snap.mvpHandle) : null;
     state.finalBlowHandle = snap.finalBlowHandle ? cleanHandle(snap.finalBlowHandle) : null;
+    state.queuedTierName = snap.queuedTierName ? String(snap.queuedTierName) : null;
     state.pausedForManualStart = Boolean(snap.pausedForManualStart);
     state.verifiedTicker = Array.isArray(snap.verifiedTicker)
       ? snap.verifiedTicker.slice(0, MAX_VERIFIED_TICKER)
@@ -376,7 +380,8 @@
       return;
     }
     const handle = cleanHandle(data.handle);
-    const coins = Math.max(0, Number(data.totalCoins) || 0);
+    const rawDamage = data.damageAmount != null ? data.damageAmount : data.totalCoins;
+    const coins = Math.max(0, Number(rawDamage) || 0);
     const nowMs = Date.now();
 
     let p = state.players.get(handle);
@@ -1507,32 +1512,49 @@
       5,
     );
 
-    // 3. Two Crystal-Clear Prize Pills (Friendly 1-Second Rules!)
+    // 3. Two Crystal-Clear Prize Pills (or Ranking-Only Warm-Up Pill)
     const pillY = 54;
     const pillH = 22;
-    // Left MVP pill
-    drawRoundedRect(16, pillY, 196, pillH, 11);
-    ctx.fillStyle = '#fff7d6';
-    ctx.fill();
-    ctx.lineWidth = 1.4;
-    ctx.strokeStyle = '#f59e0b';
-    ctx.stroke();
-    drawCrownIcon(30, pillY + pillH / 2, 12);
-    ctx.textAlign = 'left';
-    ctx.font = `800 10.5px ${FONT_UI}`;
-    ctx.fillStyle = '#8a4300';
-    ctx.fillText(`MVP: ${state.prizeName.toUpperCase()} (${state.mvpCoins.toLocaleString()})`, 41, pillY + pillH / 2 + 0.5);
+    const isLikesOnly = state.damageMode === 'likes_only';
+    const isOneCoinOnly = state.damageMode === 'one_coin_only';
 
-    // Right Final Blow pill
-    drawRoundedRect(218, pillY, 146, pillH, 11);
-    ctx.fillStyle = '#e0f4ff';
-    ctx.fill();
-    ctx.lineWidth = 1.4;
-    ctx.strokeStyle = '#38bdf8';
-    ctx.stroke();
-    drawBoltIcon(231, pillY + pillH / 2, 11, '#0284c7');
-    ctx.fillStyle = '#0c4a6e';
-    ctx.fillText(`LAST HIT: ${state.finalName.toUpperCase()}`, 240, pillY + pillH / 2 + 0.5);
+    if (isLikesOnly) {
+      drawRoundedRect(16, pillY, W - 32, pillH, 11);
+      ctx.fillStyle = '#ffe4ef';
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = '#f472b6';
+      ctx.stroke();
+      drawHeartIcon(34, pillY + pillH / 2 + 0.5, 11, '#ec4899', '#fff1f2');
+      ctx.textAlign = 'center';
+      ctx.font = `800 10.5px ${FONT_UI}`;
+      ctx.fillStyle = '#9d174d';
+      ctx.fillText('FREE LIKES RANKING • TAP TO CLIMB #1! (NO REWARD)', W / 2 + 6, pillY + pillH / 2 + 0.5);
+    } else {
+      // Left MVP pill
+      drawRoundedRect(16, pillY, 196, pillH, 11);
+      ctx.fillStyle = '#fff7d6';
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = '#f59e0b';
+      ctx.stroke();
+      drawCrownIcon(30, pillY + pillH / 2, 12);
+      ctx.textAlign = 'left';
+      ctx.font = `800 10.5px ${FONT_UI}`;
+      ctx.fillStyle = '#8a4300';
+      ctx.fillText(`MVP: ${state.prizeName.toUpperCase()} (${state.mvpCoins.toLocaleString()})`, 41, pillY + pillH / 2 + 0.5);
+
+      // Right Final Blow pill
+      drawRoundedRect(218, pillY, 146, pillH, 11);
+      ctx.fillStyle = '#e0f4ff';
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.stroke();
+      drawBoltIcon(231, pillY + pillH / 2, 11, '#0284c7');
+      ctx.fillStyle = '#0c4a6e';
+      ctx.fillText(`LAST HIT: ${state.finalName.toUpperCase()}`, 240, pillY + pillH / 2 + 0.5);
+    }
 
     // 4. Candy-Gloss Boss HP / Overtime Bar
     const barX = 18;
@@ -1558,8 +1580,9 @@
       drawCandyBar(barX, barY, barW, barH, hpRatio, [theme.barStart, theme.barMid, theme.barEnd], t);
       ctx.textAlign = 'center';
       ctx.font = `700 13px ${FONT_DISPLAY}`;
+      const hpPrefix = isLikesOnly ? 'LIKES' : isOneCoinOnly ? '1-COIN ROSES' : 'HP';
       fillStickerText(
-        `HP  ${hpLeft.toLocaleString()} / ${state.targetHp.toLocaleString()}`,
+        `${hpPrefix}  ${hpLeft.toLocaleString()} / ${state.targetHp.toLocaleString()}`,
         W / 2,
         barY + barH / 2 + 0.5,
         '#ffffff',
@@ -1597,12 +1620,18 @@
     ctx.textAlign = 'left';
     ctx.font = `800 13px ${FONT_UI}`;
     ctx.fillStyle = theme.mvpInk || '#8a4300';
-    ctx.fillText(p1 ? `#1  ${p1.handle}` : 'Send any gift to claim #1!', lbX + 35, lbY + 20);
+    const emptyPrompt = isLikesOnly
+      ? 'Tap Likes to claim #1!'
+      : isOneCoinOnly
+        ? 'Send 1-coin Roses for #1!'
+        : 'Send any gift to claim #1!';
+    ctx.fillText(p1 ? `#1  ${p1.handle}` : emptyPrompt, lbX + 35, lbY + 20);
 
+    const scoreUnit = isLikesOnly ? 'LIKES' : 'DMG';
     ctx.textAlign = 'right';
     ctx.font = `900 12px ${FONT_UI}`;
     ctx.fillStyle = theme.mvpInk || '#8a4300';
-    ctx.fillText(p1 ? `${p1.dmg.toLocaleString()} DMG` : '0 DMG', lbX + lbW - 14, lbY + 20);
+    ctx.fillText(p1 ? `${p1.dmg.toLocaleString()} ${scoreUnit}` : `0 ${scoreUnit}`, lbX + lbW - 14, lbY + 20);
 
     // #2 and #3 medals
     drawMedalBadge(lbX + 20, lbY + 49, 7.5, 2);
@@ -1615,11 +1644,15 @@
     ctx.fillStyle = theme.inkSub || '#573c66';
     ctx.fillText(p3 ? `${p3.handle} (${p3.dmg.toLocaleString()})` : '#3 Open', lbX + lbW / 2 + 24, lbY + 49.5);
 
-    // 6. Friendly Crowd / Onboarding Pill
+    // 6. Friendly Crowd / Onboarding Pill + Queued Next Tier Pill
     const stage = computeStageLayout(t);
     const pillText =
       stage.total === 0
-        ? 'SEND ANY GIFT TO HIT THE VAULT!'
+        ? isLikesOnly
+          ? 'TAP SCREEN LIKES TO HIT THE VAULT!'
+          : isOneCoinOnly
+            ? 'SEND 1-COIN ROSES TO HIT THE VAULT!'
+            : 'SEND ANY GIFT TO HIT THE VAULT!'
         : `${stage.total} RAIDERS • ${stage.onStage} ON STAGE (${Math.round(stage.crowdScale * 100)}%)`;
 
     ctx.font = `800 10px ${FONT_UI}`;
@@ -1635,6 +1668,20 @@
     ctx.fillStyle = theme.inkMain || '#2b1838';
     ctx.fillText(pillText, W / 2, 203.5);
     drawSandboxBadge();
+
+    if (state.queuedTierName) {
+      const nextText = `NEXT: ${state.queuedTierName.toUpperCase()}`;
+      ctx.font = `800 9.5px ${FONT_UI}`;
+      const nPillW = Math.max(134, ctx.measureText(nextText).width + 22);
+      drawRoundedRect(W / 2 - nPillW / 2, 217, nPillW, 18, 9);
+      ctx.fillStyle = 'rgba(255, 247, 214, 0.92)';
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = '#f59e0b';
+      ctx.stroke();
+      ctx.fillStyle = '#8a4300';
+      ctx.fillText(nextText, W / 2, 226.5);
+    }
 
     // 7. Soft Pastel Arena Orbit Guides
     ctx.save();
@@ -1908,6 +1955,7 @@
       const finalBlow = state.finalBlowHandle || mvp;
 
       // MVP Winner Card
+      const isNoRewardRound = isLikesOnly || (state.mvpCoins === 0 && state.finalCoins === 0);
       drawRoundedRect(26, 276, W - 52, 84, 18);
       ctx.fillStyle = 'rgba(255, 224, 102, 0.16)';
       ctx.fill();
@@ -1917,10 +1965,16 @@
       drawCrownIcon(W / 2, 296, 20);
       ctx.font = `700 18px ${FONT_DISPLAY}`;
       ctx.fillStyle = '#ffffff';
-      ctx.fillText(`MVP: ${mvp}`, W / 2, 323);
+      ctx.fillText(isNoRewardRound ? `#1 TOP TAPPER: ${mvp}` : `MVP: ${mvp}`, W / 2, 323);
       ctx.font = `800 12.5px ${FONT_UI}`;
       ctx.fillStyle = '#6ee7b7';
-      ctx.fillText(`LIVE DROP: ${state.prizeName} (${state.mvpCoins.toLocaleString()} coins)`, W / 2, 346);
+      ctx.fillText(
+        isNoRewardRound
+          ? 'FREE WARM-UP CHAMPION • RANKING ONLY'
+          : `LIVE DROP: ${state.prizeName} (${state.mvpCoins.toLocaleString()} coins)`,
+        W / 2,
+        346,
+      );
 
       // Final Blow Winner Card
       drawRoundedRect(26, 374, W - 52, 74, 18);
@@ -1932,10 +1986,16 @@
       drawBoltIcon(W / 2 - 78, 401, 14, '#7dd3fc');
       ctx.font = `700 15px ${FONT_DISPLAY}`;
       ctx.fillStyle = '#e0f2fe';
-      ctx.fillText(`LAST HIT: ${finalBlow}`, W / 2 + 8, 402);
+      ctx.fillText(isNoRewardRound ? `FINAL TAP: ${finalBlow}` : `LAST HIT: ${finalBlow}`, W / 2 + 8, 402);
       ctx.font = `700 12px ${FONT_UI}`;
       ctx.fillStyle = '#f1f5f9';
-      ctx.fillText(`Bonus Gift: ${state.finalName} (${state.finalCoins.toLocaleString()} coins)`, W / 2, 428);
+      ctx.fillText(
+        isNoRewardRound
+          ? 'Cracked the Free Likes Vault!'
+          : `Bonus Gift: ${state.finalName} (${state.finalCoins.toLocaleString()} coins)`,
+        W / 2,
+        428,
+      );
 
       // Friendly Claim Instruction Pill
       drawRoundedRect(34, 468, W - 68, 34, 17);
@@ -1946,14 +2006,22 @@
       ctx.stroke();
       ctx.font = `800 11.5px ${FONT_UI}`;
       ctx.fillStyle = '#fff1f2';
-      ctx.fillText('DM us when you go LIVE to claim your gift!', W / 2, 485.5);
+      ctx.fillText(
+        isNoRewardRound
+          ? 'Warm-up complete! Get ready for the next Vault!'
+          : 'DM us when you go LIVE to claim your gift!',
+        W / 2,
+        485.5,
+      );
 
       ctx.font = `700 12px ${FONT_UI}`;
       ctx.fillStyle = '#cbd5e1';
       ctx.fillText(
         state.pausedForManualStart
-          ? 'Get ready — next Vault starting soon...'
-          : `Next Vault opening in ${Math.ceil(state.celebrateLeft)}s...`,
+          ? 'Paused — waiting for host to start next Vault...'
+          : state.queuedTierName
+            ? `Next: ${state.queuedTierName} in ${Math.ceil(state.celebrateLeft)}s...`
+            : `Next Vault opening in ${Math.ceil(state.celebrateLeft)}s...`,
         W / 2,
         522,
       );

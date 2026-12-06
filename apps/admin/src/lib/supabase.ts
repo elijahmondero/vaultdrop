@@ -4,6 +4,7 @@ import type {
   AdminCommand,
   AdminCommandType,
   AdminSettings,
+  DamageMode,
   EngineAlert,
   EngineHeartbeat,
   ExchangeYieldMode,
@@ -70,6 +71,9 @@ function asNullableNumber(value: unknown): number | null {
  * Map a `public.vault_tiers` snake_case row to camelCase `VaultTier`.
  */
 export function fromSupabaseVaultTier(row: Record<string, unknown>): VaultTier {
+  const rawMode = row.damage_mode != null ? String(row.damage_mode) : 'all_gifts';
+  const damageMode: DamageMode =
+    rawMode === 'likes_only' || rawMode === 'one_coin_only' ? rawMode : 'all_gifts';
   return {
     id: String(row.id),
     sortOrder: Number(row.sort_order),
@@ -80,6 +84,7 @@ export function fromSupabaseVaultTier(row: Record<string, unknown>): VaultTier {
     finalCoins: Number(row.final_coins),
     netCoins: Number(row.net_coins),
     targetHp: Number(row.target_hp),
+    damageMode,
     isActive: Boolean(row.is_active),
     updatedAt: row.updated_at != null ? String(row.updated_at) : undefined,
   };
@@ -99,6 +104,7 @@ export function toSupabaseVaultTier(tier: VaultTier): Record<string, unknown> {
     final_coins: tier.finalCoins,
     net_coins: tier.netCoins,
     target_hp: tier.targetHp,
+    damage_mode: tier.damageMode ?? 'all_gifts',
     is_active: tier.isActive,
     ...(tier.updatedAt !== undefined ? { updated_at: tier.updatedAt } : {}),
   };
@@ -153,6 +159,9 @@ function normalizeTierSnapshot(raw: unknown): VaultTier {
   if ('sort_order' in obj || 'prize_name' in obj) {
     return fromSupabaseVaultTier(obj);
   }
+  const rawMode = obj.damageMode != null ? String(obj.damageMode) : 'all_gifts';
+  const damageMode: DamageMode =
+    rawMode === 'likes_only' || rawMode === 'one_coin_only' ? rawMode : 'all_gifts';
   return {
     id: String(obj.id ?? ''),
     sortOrder: Number(obj.sortOrder ?? 0),
@@ -163,6 +172,7 @@ function normalizeTierSnapshot(raw: unknown): VaultTier {
     finalCoins: Number(obj.finalCoins ?? 0),
     netCoins: Number(obj.netCoins ?? 0),
     targetHp: Number(obj.targetHp ?? 0),
+    damageMode,
     isActive: obj.isActive !== undefined ? Boolean(obj.isActive) : true,
     updatedAt: obj.updatedAt != null ? String(obj.updatedAt) : undefined,
   };

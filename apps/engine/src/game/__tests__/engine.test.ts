@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import {
+  ALL_DEFAULT_TIERS,
   DEFAULT_ADMIN_SETTINGS,
   DEFAULT_TIERS,
   type AdminCommand,
@@ -985,5 +986,142 @@ describe('VaultEngine', () => {
 
     expect(engine.getOverlaySnapshot().tierId).toBe('galaxy');
     expect(emitted).toEqual([{ activeSkin: 'newyear', activeTierId: 'galaxy' }]);
+  });
+
+  it('supports likes_only ranking warm-up tier with zero payouts while still logging real gifts for IRD', () => {
+    let nowMs = Date.parse('2026-12-06T12:00:00.000Z');
+    const { db, repo } = createRepo();
+    const engine = new VaultEngine(
+      repo,
+      ALL_DEFAULT_TIERS,
+      makeSettings({ activeTierId: 'likes_warmup', overtimeDurationSec: 10, celebrateDurationSec: 5 }),
+      { now: () => nowMs },
+    );
+    engine.hydrate();
+
+    const snap0 = engine.getOverlaySnapshot();
+    expect(snap0.tierId).toBe('likes_warmup');
+    expect(snap0.damageMode).toBe('likes_only');
+    expect(snap0.mvpCoins).toBe(0);
+    expect(snap0.finalCoins).toBe(0);
+
+    // Real gift accidentally sent during likes_only is logged to gift_events for IRD, deals 0 HP damage
+    const giftRes = engine.ingestGift(
+      makeGiftInput({
+        tiktokUserId: 'uAccidental',
+        handle: '@accidental',
+        giftName: 'Rose',
+        unitCoins: 1,
+        deltaCount: 5,
+        occurredAt: new Date(nowMs),
+      }),
+    );
+    expect(giftRes.accepted).toBe(true);
+    expect(engine.getOverlaySnapshot().damageDealt).toBe(0);
+    expect(engine.getOverlaySnapshot().raiders).toHaveLength(0);
+    expect(
+      (db.prepare('SELECT COUNT(*) AS cnt FROM gift_events').get() as { cnt: number }).cnt,
+    ).toBe(1);
+
+    // Likes deal 1 DMG each, rank players, crack vault at 5,000, and enter overtime
+    engine.ingestLikes({ handle: '@tapperA', count: 3000, isSimulated: false });
+    nowMs += 1_000;
+    engine.ingestLikes({ handle: '@tapperB', count: 2000, isSimulated: false });
+
+    const otSnap = engine.getOverlaySnapshot();
+    expect(otSnap.phase).toBe('overtime');
+    expect(otSnap.damageDealt).toBe(5000);
+    expect(otSnap.mvpHandle).toBe('@tapperA');
+    expect(otSnap.finalBlowHandle).toBe('@tapperB');
+    expect(otSnap.overtimeCoins).toBe(0);
+
+    // Finalizing likes_only creates ZERO winner_payouts (ranking only, no reward!)
+    nowMs += 10_000;
+    engine.tick(nowMs);
+    expect(engine.getOverlaySnapshot().phase).toBe('celebrate');
+    expect(
+      (db.prepare('SELECT COUNT(*) AS cnt FROM winner_payouts').get() as { cnt: number }).cnt,
+    ).toBe(0);
+    // Still only the 1 genuine gift row in gift_events (no fake coin rows from likes)
+    expect(
+      (db.prepare('SELECT COUNT(*) AS cnt FROM gift_events').get() as { cnt: number }).cnt,
+    ).toBe(1);
+  });
+
+  it('enforces one_coin_only damage filter on rose_trial while still recording larger gifts for IRD', () => {
+    const nowMs = Date.parse('2026-12-06T12:00:00.000Z');
+    const { db, repo } = createRepo();
+    const engine = new VaultEngine(
+      repo,
+      ALL_DEFAULT_TIERS,
+      makeSettings({ activeTierId: 'rose_trial' }),
+      { now: () => nowMs },
+    );
+    engine.hydrate();
+
+    expect(engine.getOverlaySnapshot().damageMode).toBe('one_coin_only');
+
+    // 100-coin Hand Heart does NOT deal HP damage in 1-coin-only mode, but IS persisted in gift_events for IRD
+    const bigRes = engine.ingestGift(
+      makeGiftInput({
+        tiktokUserId: 'uBig',
+        handle: '@bigsender',
+        giftName: 'Hand Heart',
+        unitCoins: 100,
+        deltaCount: 1,
+        occurredAt: new Date(nowMs),
+      }),
+    );
+    expect(bigRes.accepted).toBe(true);
+    expect(engine.getOverlaySnapshot().damageDealt).toBe(0);
+    expect(engine.getOverlaySnapshot().raiders).toHaveLength(0);
+
+    // 1-coin Roses DO deal damage
+    const roseRes = engine.ingestGift(
+      makeGiftInput({
+        tiktokUserId: 'uRose',
+        handle: '@rosefan',
+        giftName: 'Rose',
+        unitCoins: 1,
+        deltaCount: 10,
+        occurredAt: new Date(nowMs + 1000),
+      }),
+    );
+    expect(roseRes.accepted).toBe(true);
+    expect(engine.getOverlaySnapshot().damageDealt).toBe(10);
+    expect(engine.getOverlaySnapshot().mvpHandle).toBe('@rosefan');
+
+    expect(
+      (db.prepare('SELECT SUM(total_coins) AS total FROM gift_events').get() as { total: number }).total,
+    ).toBe(110);
+  });
+
+  it('exposes queuedTierName in OverlaySnapshot, supports clearing queue, and guards sim_control to sandbox mode', () => {
+    const nowMs = Date.parse('2026-12-06T12:00:00.000Z');
+    const { repo } = createRepo();
+    const engine = new VaultEngine(repo, ALL_DEFAULT_TIERS, makeSettings(), { now: () => nowMs });
+    engine.hydrate();
+
+    // sim_control rejected in live mode
+    expect(() =>
+      engine.applyAdminCommand(makeCommand('sim_control', { action: 'start_rush_100' })),
+    ).toThrow(/live adapter mode/i);
+
+    // Hit vault once so queueing defers to next vault
+    engine.ingestGift(makeGiftInput({ unitCoins: 50, occurredAt: new Date(nowMs) }));
+    engine.applyAdminCommand(makeCommand('queue_tier', { tierId: 'rose_trial' }));
+    expect(engine.getOverlaySnapshot().queuedTierId).toBe('rose_trial');
+    expect(engine.getOverlaySnapshot().queuedTierName).toBe('1-Coin Rose Vault');
+
+    // Clear queue with tierId: null
+    engine.applyAdminCommand(makeCommand('queue_tier', { tierId: null }));
+    expect(engine.getOverlaySnapshot().queuedTierId).toBeNull();
+    expect(engine.getOverlaySnapshot().queuedTierName).toBeNull();
+
+    // sim_control accepted in simulator mode
+    engine.setAdapterMode('simulator');
+    expect(() =>
+      engine.applyAdminCommand(makeCommand('sim_control', { action: 'start_rush_100' })),
+    ).not.toThrow();
   });
 });
