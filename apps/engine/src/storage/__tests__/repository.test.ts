@@ -724,4 +724,25 @@ describe('SQLite WAL Store & VaultRepository', () => {
       totalCoins: 500,
     });
   });
+
+  it('listPendingOutboxEntityIds returns distinct pending entity IDs for the requested entityType even while backed off', () => {
+    const db = openTrackedDb(':memory:');
+    const repo = new VaultRepository(db);
+
+    const id1 = repo.enqueueOutbox('vault_run', 'run-1', { id: 'run-1' }, '2026-12-06T10:00:00.000Z');
+    const id2 = repo.enqueueOutbox('vault_run', 'run-1', { id: 'run-1' }, '2026-12-06T10:00:01.000Z');
+    const id3 = repo.enqueueOutbox('vault_run', 'run-2', { id: 'run-2' }, '2026-12-06T10:00:02.000Z');
+    repo.enqueueOutbox('gift_event', 'gift-1', { id: 'gift-1' }, '2026-12-06T10:00:03.000Z');
+
+    // Mark id1 synced and push id2 + id3 into future retry backoff
+    repo.markOutboxSynced([id1], '2026-12-06T10:00:05.000Z');
+    repo.markOutboxFailed(id2, 'err', '2026-12-06T10:05:00.000Z');
+    repo.markOutboxFailed(id3, 'err', '2026-12-06T10:05:00.000Z');
+
+    expect(Array.from(repo.listPendingOutboxEntityIds('vault_run')).sort()).toEqual(['run-1', 'run-2']);
+    expect(Array.from(repo.listPendingOutboxEntityIds('gift_event'))).toEqual(['gift-1']);
+
+    repo.markOutboxSynced([id2, id3], '2026-12-06T10:00:10.000Z');
+    expect(Array.from(repo.listPendingOutboxEntityIds('vault_run'))).toEqual([]);
+  });
 });

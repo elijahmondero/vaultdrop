@@ -604,6 +604,7 @@ export class SupabaseSyncWorker {
       }
 
       // 1. Sync parent vault_runs FIRST before any child gift_events or winner_payouts
+      const succeededRunIds = new Set<string>();
       const failedRunIds = new Set<string>();
       if (grouped.vault_run.length > 0) {
         const deduped = deduplicateByKey<VaultRun>(
@@ -620,6 +621,9 @@ export class SupabaseSyncWorker {
         );
         if (ok) {
           synced += deduped.items.length;
+          for (const item of deduped.items) {
+            succeededRunIds.add((item.payload as VaultRun).id);
+          }
         } else {
           failed += deduped.items.length;
           for (const item of deduped.items) {
@@ -628,9 +632,19 @@ export class SupabaseSyncWorker {
         }
       }
 
-      // 2. Sync child gift_events whose parent vault_run did not just fail
+      // Guard across batches: skip child rows whose parent vault_run still has an unsynced
+      // outbox row (e.g. parent is in retry backoff or deferred beyond this batch limit).
+      const blockedRunIds = this.repo.listPendingOutboxEntityIds('vault_run');
+      for (const runId of succeededRunIds) {
+        blockedRunIds.delete(runId);
+      }
+      for (const runId of failedRunIds) {
+        blockedRunIds.add(runId);
+      }
+
+      // 2. Sync child gift_events whose parent vault_run is already synced
       const eligibleGifts = grouped.gift_event.filter(
-        (item) => !failedRunIds.has((item.payload as GiftEvent).vaultRunId),
+        (item) => !blockedRunIds.has((item.payload as GiftEvent).vaultRunId),
       );
       if (eligibleGifts.length > 0) {
         const deduped = deduplicateByKey<GiftEvent>(
@@ -652,9 +666,9 @@ export class SupabaseSyncWorker {
         }
       }
 
-      // 3. Sync child winner_payouts whose parent vault_run did not just fail
+      // 3. Sync child winner_payouts whose parent vault_run is already synced
       const eligiblePayouts = grouped.winner_payout.filter(
-        (item) => !failedRunIds.has((item.payload as WinnerPayout).vaultRunId),
+        (item) => !blockedRunIds.has((item.payload as WinnerPayout).vaultRunId),
       );
       if (eligiblePayouts.length > 0) {
         const deduped = deduplicateByKey<WinnerPayout>(

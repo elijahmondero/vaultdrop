@@ -119,6 +119,7 @@ export class VaultRepository {
   private readonly claimOutboxStmt: StatementSync;
   private readonly markOutboxFailedStmt: StatementSync;
   private readonly countPendingOutboxStmt: StatementSync;
+  private readonly listPendingOutboxEntityIdsStmt: StatementSync;
   private readonly upsertSettingsStmt: StatementSync;
   private readonly loadSettingsStmt: StatementSync;
 
@@ -276,6 +277,13 @@ export class VaultRepository {
       SELECT COUNT(*) AS cnt
       FROM sync_outbox
       WHERE status = 'pending'
+    `);
+
+    this.listPendingOutboxEntityIdsStmt = db.prepare(`
+      SELECT DISTINCT entity_id
+      FROM sync_outbox
+      WHERE status = 'pending'
+        AND entity_type = ?
     `);
 
     this.upsertSettingsStmt = db.prepare(`
@@ -614,6 +622,15 @@ export class VaultRepository {
   countPendingOutbox(): number {
     const row = this.countPendingOutboxStmt.get();
     return Number(row?.cnt ?? 0);
+  }
+
+  /**
+   * Return the distinct `entity_id`s currently pending in `sync_outbox` for `entityType`
+   * (including items currently in retry backoff).
+   */
+  listPendingOutboxEntityIds(entityType: OutboxEntityType): Set<string> {
+    const rows = this.listPendingOutboxEntityIdsStmt.all(entityType);
+    return new Set(rows.map((row) => String(row.entity_id)));
   }
 
   /**

@@ -740,6 +740,77 @@ describe('SupabaseSyncWorker & Mappers', () => {
     expect(alertOutboxCount).toBe(1);
   });
 
+  it('skips child gift_event and winner_payout across batches while parent vault_run is in retry backoff, then flushes them once parent succeeds', async () => {
+    const { db, repo, engine, logger, adapterStatus, getNowMs, setNowMs } = createHarness();
+    const transport = new SpySupabaseTransport();
+    db.exec('DELETE FROM sync_outbox');
+
+    const t0 = getNowMs();
+    const run = makeVaultRun();
+    const gift = makeGiftEvent();
+    const payout = makeWinnerPayout();
+
+    // Enqueue parent vault_run first, and gift + payout
+    repo.enqueueOutbox('vault_run', run.id, run, new Date(t0).toISOString());
+    repo.enqueueOutbox('gift_event', gift.id, gift, new Date(t0).toISOString());
+    repo.enqueueOutbox('winner_payout', payout.id, payout, new Date(t0).toISOString());
+
+    const worker = new SupabaseSyncWorker({
+      repo,
+      engine,
+      logger,
+      transport,
+      engineId: 'engine-main',
+      appVersion: '0.1.0',
+      getAdapterStatus: () => adapterStatus,
+      getEventsLastMin: () => 0,
+      now: getNowMs,
+    });
+
+    // Fail upsertVaultRuns on attempts 0 -> 1s backoff (t0 + 1000) and 1 -> 2s backoff (t0 + 3000)
+    // and 2 -> 4s backoff (t0 + 7000) so at t0 + 5000 (2s after tick at t0 + 3000) parent is still backed off
+    transport.failUpsertRunsWith = new Error('transient vault_runs 503');
+
+    await worker.flushOnce(); // t0: attempts 0->1, next_retry = t0 + 1000
+    setNowMs(t0 + 1000);
+    await worker.flushOnce(); // t0+1s: attempts 1->2, next_retry = t0 + 3000
+    setNowMs(t0 + 3000);
+    await worker.flushOnce(); // t0+3s: attempts 2->3, next_retry = t0 + 7000
+
+    // Now transport recovers, and a 2s tick runs at t0 + 5000 while parent vault_run is still in 4s backoff (due at t0 + 7000)
+    transport.failUpsertRunsWith = null;
+    transport.callLog.length = 0;
+    setNowMs(t0 + 5000);
+    await worker.flushOnce();
+
+    // Parent was NOT due yet, so child gift_event and winner_payout MUST NOT have been sent!
+    expect(transport.callLog).not.toContain('insertGiftEvents');
+    expect(transport.callLog).not.toContain('upsertWinnerPayouts');
+    expect(transport.insertedGifts).toHaveLength(0);
+    expect(transport.upsertedPayouts).toHaveLength(0);
+
+    // Child rows must NOT have burned any retry attempts while waiting on parent
+    const childAttempts = db
+      .prepare("SELECT attempts FROM sync_outbox WHERE entity_type IN ('gift_event', 'winner_payout')")
+      .all() as Array<{ attempts: number }>;
+    expect(childAttempts.map((r) => r.attempts)).toEqual([0, 0]);
+
+    // Advance to t0 + 7000: parent vault_run becomes due, succeeds first, then child gift_event & winner_payout flush immediately
+    transport.callLog.length = 0;
+    setNowMs(t0 + 7000);
+    await worker.flushOnce();
+
+    expect(transport.callLog.slice(0, 3)).toEqual([
+      'upsertVaultRuns',
+      'insertGiftEvents',
+      'upsertWinnerPayouts',
+    ]);
+    expect(transport.upsertedRuns).toHaveLength(1);
+    expect(transport.insertedGifts).toHaveLength(1);
+    expect(transport.upsertedPayouts).toHaveLength(1);
+    expect(repo.countPendingOutbox()).toBe(0);
+  });
+
   it('runs outbox (2s), command poll (5s), heartbeat (10s), and Realtime loops via start()/stop(), and handles transport=null cleanly', async () => {
     const { repo, engine, logger, adapterStatus, getNowMs } = createHarness();
 
