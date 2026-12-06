@@ -1,0 +1,290 @@
+import 'dotenv/config';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import dotenv from 'dotenv';
+import {
+  DEFAULT_ADMIN_SETTINGS,
+  DEFAULT_TIERS,
+  type AdapterMode,
+  type OverlayDeltaEvent,
+} from '@vaultdrop/shared';
+import { loadEngineConfig } from './config.js';
+import { openVaultDb } from './storage/db.js';
+import { VaultRepository } from './storage/repository.js';
+import { VaultEngine } from './game/engine.js';
+import { StreakDeduplicator } from './game/streak.js';
+import { JsonlLogger } from './observability/logger.js';
+import { TikTokConnectorAdapter } from './adapters/tiktok.js';
+import { TikFinityAdapter } from './adapters/tikfinity.js';
+import { SimulatorAdapter } from './adapters/simulator.js';
+import type { GiftAdapter } from './adapters/types.js';
+import { createSupabaseTransport, SupabaseSyncWorker } from './sync/worker.js';
+import { createLocalOverlayServer, type HealthPayload } from './server/httpServer.js';
+
+const TICK_INTERVAL_MS = 250;
+const DEDUP_PRUNE_INTERVAL_MS = 30_000;
+const EVENTS_WINDOW_MS = 60_000;
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const enginePackageRoot = path.resolve(__dirname, '..');
+const repoRootEnvPath = path.resolve(enginePackageRoot, '..', '..', '.env');
+
+if (fs.existsSync(repoRootEnvPath)) {
+  dotenv.config({ path: repoRootEnvPath });
+}
+
+async function main(): Promise<void> {
+  const config = loadEngineConfig(process.env);
+  const logger = new JsonlLogger({ logDir: config.logDir, alsoConsole: true });
+  const overlayDir = path.join(enginePackageRoot, 'public', 'overlay');
+
+  const db = openVaultDb(config.dbPath);
+  const repo = new VaultRepository(db);
+  const engine = new VaultEngine(
+    repo,
+    DEFAULT_TIERS,
+    { ...DEFAULT_ADMIN_SETTINGS },
+    { adapterMode: config.adapterMode },
+  );
+  engine.hydrate();
+
+  const dedup = new StreakDeduplicator();
+  const startedAtMs = Date.now();
+
+  const recentGiftTimestamps: number[] = [];
+  let lastGiftAtIso: string | null = null;
+
+  const pruneGiftWindow = (nowMs: number): void => {
+    const cutoff = nowMs - EVENTS_WINDOW_MS;
+    while (recentGiftTimestamps.length > 0 && recentGiftTimestamps[0] < cutoff) {
+      recentGiftTimestamps.shift();
+    }
+  };
+
+  engine.on('overlay_event', (event: OverlayDeltaEvent) => {
+    if (event.type === 'gift_hit') {
+      const nowMs = Date.now();
+      recentGiftTimestamps.push(nowMs);
+      pruneGiftWindow(nowMs);
+      lastGiftAtIso = new Date(nowMs).toISOString();
+    }
+  });
+
+  const getEventsLastMin = (): number => {
+    pruneGiftWindow(Date.now());
+    return recentGiftTimestamps.length;
+  };
+
+  let syncWorker: SupabaseSyncWorker | null = null;
+
+  const createAlertForwarder =
+    (mode: AdapterMode) =>
+    (severity: 'warn' | 'error', msg: string, ctx?: Record<string, unknown>): void => {
+      syncWorker?.recordAlert(severity, 'tiktok', msg, ctx, `adapter:${mode}:${severity}`);
+    };
+
+  const adapters: Record<AdapterMode, GiftAdapter> = {
+    tiktok_connector: new TikTokConnectorAdapter({
+      username: config.tiktokUsername,
+      engine,
+      dedup,
+      logger,
+      onAlert: createAlertForwarder('tiktok_connector'),
+    }),
+    tikfinity: new TikFinityAdapter({
+      wsUrl: config.tikfinityWsUrl,
+      username: config.tiktokUsername,
+      engine,
+      dedup,
+      logger,
+      onAlert: createAlertForwarder('tikfinity'),
+    }),
+    simulator: new SimulatorAdapter({
+      engine,
+      logger,
+      username: config.tiktokUsername || 'simulator',
+    }),
+  };
+
+  let activeMode: AdapterMode = config.adapterMode;
+  let switchQueue: Promise<void> = Promise.resolve();
+
+  const startAdapter = async (mode: AdapterMode): Promise<void> => {
+    if (mode === 'tiktok_connector' && !config.tiktokUsername) {
+      const msg = 'TIKTOK_USERNAME is empty; TikTokConnectorAdapter waiting for configuration';
+      logger.warn('tiktok', msg);
+      syncWorker?.recordAlert(
+        'warn',
+        'tiktok',
+        msg,
+        undefined,
+        'adapter:tiktok_connector:missing_username',
+      );
+      return;
+    }
+    await adapters[mode].start();
+  };
+
+  const handleSwitchAdapter = (nextMode: AdapterMode): Promise<void> => {
+    const runSwitch = async () => {
+      if (nextMode === activeMode) {
+        return;
+      }
+      const prevMode = activeMode;
+      logger.info('system', 'Switching ingestion adapter', {
+        from: prevMode,
+        to: nextMode,
+      });
+      try {
+        await adapters[prevMode].stop();
+      } catch (err) {
+        logger.warn('system', 'Error stopping previous adapter during switch', {
+          prevMode,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+      activeMode = nextMode;
+      await startAdapter(nextMode);
+    };
+
+    const next = switchQueue.then(runSwitch, runSwitch);
+    switchQueue = next.catch(() => {});
+    return next;
+  };
+
+  const transport =
+    config.supabaseUrl && config.supabaseServiceRoleKey
+      ? createSupabaseTransport(config.supabaseUrl, config.supabaseServiceRoleKey)
+      : null;
+
+  syncWorker = new SupabaseSyncWorker({
+    repo,
+    engine,
+    logger,
+    transport,
+    engineId: config.engineId,
+    appVersion: config.appVersion,
+    getAdapterStatus: () => adapters[activeMode].getStatus(),
+    getEventsLastMin,
+    getLastGiftAt: () => lastGiftAtIso,
+    onSwitchAdapter: handleSwitchAdapter,
+  });
+
+  const server = createLocalOverlayServer({
+    engine,
+    overlayDir,
+    host: config.host,
+    port: config.port,
+    logger,
+    getHealth: (): HealthPayload => {
+      const run = engine.getActiveRun();
+      return {
+        ok: true,
+        uptimeSec: Math.max(0, Math.floor((Date.now() - startedAtMs) / 1000)),
+        adapter: adapters[activeMode].getStatus(),
+        outboxPending: repo.countPendingOutbox(),
+        activeRunId: run.id,
+        vaultCode: run.vaultCode,
+        phase: run.status,
+        isSimulated: run.isSimulated,
+        overlayClients: server.getClientCount(),
+        memoryRssMb: Math.round((process.memoryUsage().rss / (1024 * 1024)) * 100) / 100,
+      };
+    },
+  });
+
+  let tickTimer: ReturnType<typeof setInterval> | null = null;
+  let pruneTimer: ReturnType<typeof setInterval> | null = null;
+  let shuttingDown = false;
+
+  const shutdown = async (signal: string): Promise<void> => {
+    if (shuttingDown) {
+      return;
+    }
+    shuttingDown = true;
+    logger.info('system', 'Shutting down VaultDrop engine', { signal });
+
+    if (tickTimer !== null) {
+      clearInterval(tickTimer);
+      tickTimer = null;
+    }
+    if (pruneTimer !== null) {
+      clearInterval(pruneTimer);
+      pruneTimer = null;
+    }
+
+    syncWorker?.stop();
+
+    await switchQueue;
+    try {
+      await adapters[activeMode].stop();
+    } catch (err) {
+      logger.warn('system', 'Error stopping active adapter during shutdown', {
+        mode: activeMode,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    try {
+      await server.stop();
+    } catch (err) {
+      logger.warn('system', 'Error stopping overlay server during shutdown', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    try {
+      db.close();
+    } catch {
+      // Ignore already-closed SQLite DB
+    }
+
+    logger.info('system', 'VaultDrop engine shutdown complete');
+    process.exit(0);
+  };
+
+  process.on('SIGINT', () => {
+    void shutdown('SIGINT');
+  });
+  process.on('SIGTERM', () => {
+    void shutdown('SIGTERM');
+  });
+
+  try {
+    const bound = await server.start();
+    await startAdapter(activeMode);
+    syncWorker.start();
+
+    tickTimer = setInterval(() => {
+      engine.tick();
+    }, TICK_INTERVAL_MS);
+
+    pruneTimer = setInterval(() => {
+      dedup.prune(Date.now());
+    }, DEDUP_PRUNE_INTERVAL_MS);
+
+    logger.info('system', 'VaultDrop local engine ready', {
+      overlayUrl: `http://${bound.host}:${bound.port}/overlay`,
+      healthUrl: `http://${bound.host}:${bound.port}/healthz`,
+      adapterMode: activeMode,
+      supabaseSync: Boolean(transport),
+      vaultCode: engine.getActiveRun().vaultCode,
+    });
+  } catch (err) {
+    logger.error('system', 'Failed to start VaultDrop local engine', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    syncWorker.stop();
+    await server.stop().catch(() => {});
+    try {
+      db.close();
+    } catch {
+      // Ignore
+    }
+    process.exit(1);
+  }
+}
+
+void main();

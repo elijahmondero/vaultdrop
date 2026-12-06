@@ -11,6 +11,8 @@
     "test": "vitest run",
     "build": "npm run build --workspaces --if-present",
     "dev:engine": "npm run dev --workspace=apps/engine",
+    "start:engine": "npm run start --workspace=apps/engine",
+    "build:engine": "npm run build --workspace=apps/engine",
     "start": "npm run start --workspace=apps/engine"
   },
   "devDependencies": {
