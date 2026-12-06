@@ -1,0 +1,183 @@
+import crypto from 'node:crypto';
+import type { HeartbeatTikTokStatus } from '@vaultdrop/shared';
+import type { VaultEngine } from '../game/engine.js';
+import type { JsonlLogger } from '../observability/logger.js';
+import type { AdapterStatus, GiftAdapter } from './types.js';
+
+export interface SimulatorAdapterOptions {
+  engine: VaultEngine;
+  logger: JsonlLogger;
+  username?: string;
+  now?: () => number;
+}
+
+const AUTO_CROWD_INTERVAL_MS = 650;
+const RUSH_100_INTERVAL_MS = 180;
+const RUSH_100_PLAYER_COUNT = 100;
+const RUSH_100_GIFTS_PER_TICK = 2;
+
+const CROWD_HANDLES = [
+  '@KiwiRaider',
+  '@NightOwlNZ',
+  '@TuiSniper',
+  '@AotearoaAce',
+  '@VaultBreaker',
+  '@SouthernStar',
+  '@ManaWolf',
+  '@SilverFern',
+] as const;
+
+const SIM_GIFTS: ReadonlyArray<{ giftId: number; giftName: string; unitCoins: number }> = [
+  { giftId: 5655, giftName: 'Rose', unitCoins: 1 },
+  { giftId: 5879, giftName: 'Doughnut', unitCoins: 30 },
+  { giftId: 6064, giftName: 'Hand Heart', unitCoins: 100 },
+  { giftId: 6102, giftName: 'Corgi', unitCoins: 299 },
+  { giftId: 6155, giftName: 'Money Gun', unitCoins: 500 },
+  { giftId: 6200, giftName: 'Galaxy', unitCoins: 1000 },
+];
+
+/**
+ * Isolated sandbox ingestion adapter for testing and demo streams.
+ * Always marks events with `source: 'simulator'` and `isSimulated: true`.
+ */
+export class SimulatorAdapter implements GiftAdapter {
+  readonly mode = 'simulator' as const;
+
+  private readonly engine: VaultEngine;
+  private readonly logger: JsonlLogger;
+  private readonly username: string;
+  private readonly now: () => number;
+
+  private state: HeartbeatTikTokStatus = 'disconnected';
+  private lastEventAt: string | null = null;
+  private autoCrowdTimer: ReturnType<typeof setInterval> | null = null;
+  private rush100Timer: ReturnType<typeof setInterval> | null = null;
+  private crowdTick = 0;
+  private rushPlayerCursor = 0;
+
+  constructor(options: SimulatorAdapterOptions) {
+    this.engine = options.engine;
+    this.logger = options.logger;
+    this.username = (options.username ?? 'simulator').trim() || 'simulator';
+    this.now = options.now ?? (() => Date.now());
+  }
+
+  /**
+   * Mark the simulator adapter active (`state = 'simulator'`).
+   */
+  async start(): Promise<void> {
+    this.state = 'simulator';
+    this.logger.info('system', 'SimulatorAdapter started', { username: this.username });
+  }
+
+  /**
+   * Stop any active Auto-Crowd or 100-Player Rush intervals cleanly.
+   */
+  async stop(): Promise<void> {
+    if (this.autoCrowdTimer !== null) {
+      clearInterval(this.autoCrowdTimer);
+      this.autoCrowdTimer = null;
+    }
+    if (this.rush100Timer !== null) {
+      clearInterval(this.rush100Timer);
+      this.rush100Timer = null;
+    }
+    this.state = 'disconnected';
+    this.logger.info('system', 'SimulatorAdapter stopped', { username: this.username });
+  }
+
+  /**
+   * Return current simulator adapter status.
+   */
+  getStatus(): AdapterStatus {
+    return {
+      mode: this.mode,
+      state: this.state,
+      username: this.username,
+      reconnectCount: 0,
+      lastEventAt: this.lastEventAt,
+      lastError: null,
+    };
+  }
+
+  /**
+   * Fire a single simulated gift strictly into the sandbox slot (`isSimulated: true`).
+   */
+  fireSingleGift(handle: string, giftName: string, unitCoins: number, count = 1): void {
+    const cleanHandle = handle.trim() || '@SimViewer';
+    const nowMs = this.now();
+    this.lastEventAt = new Date(nowMs).toISOString();
+
+    const matched = SIM_GIFTS.find((g) => g.giftName.toLowerCase() === giftName.trim().toLowerCase());
+    this.engine.ingestGift({
+      tiktokUserId: `sim:${cleanHandle}`,
+      handle: cleanHandle,
+      giftId: matched?.giftId ?? 0,
+      giftName: giftName.trim() || 'Simulated Gift',
+      unitCoins,
+      deltaCount: Math.floor(count),
+      idempotencyKey: `sim:${crypto.randomUUID()}`,
+      source: 'simulator',
+      isSimulated: true,
+      occurredAt: new Date(nowMs),
+    });
+  }
+
+  /**
+   * Fire simulated viewer likes strictly into the sandbox slot (`isSimulated: true`).
+   */
+  fireLikes(handle: string, count: number): void {
+    const cleanHandle = handle.trim() || '@SimViewer';
+    this.lastEventAt = new Date(this.now()).toISOString();
+    this.engine.ingestLikes({
+      handle: cleanHandle,
+      count,
+      isSimulated: true,
+    });
+  }
+
+  /**
+   * Toggle realistic periodic Auto-Crowd gift stream (`650ms` interval).
+   * Returns `true` when active, `false` when stopped.
+   */
+  toggleAutoCrowd(): boolean {
+    if (this.autoCrowdTimer !== null) {
+      clearInterval(this.autoCrowdTimer);
+      this.autoCrowdTimer = null;
+      return false;
+    }
+
+    this.autoCrowdTimer = setInterval(() => {
+      const handle = CROWD_HANDLES[this.crowdTick % CROWD_HANDLES.length];
+      const gift = SIM_GIFTS[this.crowdTick % (SIM_GIFTS.length - 1)];
+      this.crowdTick += 1;
+      this.fireSingleGift(handle, gift.giftName, gift.unitCoins, 1);
+    }, AUTO_CROWD_INTERVAL_MS);
+
+    return true;
+  }
+
+  /**
+   * Toggle 100-player TTU rush (`@Raider01`..`@Raider100`, `180ms` interval, 2 gifts/tick).
+   * Returns `true` when active, `false` when stopped.
+   */
+  toggleRush100(): boolean {
+    if (this.rush100Timer !== null) {
+      clearInterval(this.rush100Timer);
+      this.rush100Timer = null;
+      return false;
+    }
+
+    this.rush100Timer = setInterval(() => {
+      for (let i = 0; i < RUSH_100_GIFTS_PER_TICK; i += 1) {
+        const playerNum = (this.rushPlayerCursor % RUSH_100_PLAYER_COUNT) + 1;
+        const handle = `@Raider${String(playerNum).padStart(2, '0')}`;
+        const gift = SIM_GIFTS[(this.rushPlayerCursor + i) % SIM_GIFTS.length];
+        this.rushPlayerCursor += 1;
+        this.fireSingleGift(handle, gift.giftName, gift.unitCoins, 1);
+      }
+    }, RUSH_100_INTERVAL_MS);
+
+    return true;
+  }
+}
