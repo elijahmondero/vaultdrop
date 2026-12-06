@@ -571,9 +571,7 @@ export async function fetchWinnerPayouts(options?: {
 
   for (const rawRow of data ?? []) {
     const row = rawRow as Record<string, unknown>;
-    const relRaw = row.vault_runs;
-    const rel = Array.isArray(relRaw) ? relRaw[0] : relRaw;
-    const relObj = asObject(rel);
+    const relObj = unwrapVaultRunRelation(row.vault_runs);
     const runIsSimulated =
       relObj.is_simulated !== undefined ? Boolean(relObj.is_simulated) : undefined;
 
@@ -589,6 +587,275 @@ export async function fetchWinnerPayouts(options?: {
   }
 
   return mapped;
+}
+
+const SUPABASE_PAGE_SIZE = 1000;
+
+function unwrapVaultRunRelation(relRaw: unknown): Record<string, unknown> {
+  const rel = Array.isArray(relRaw) ? relRaw[0] : relRaw;
+  return asObject(rel);
+}
+
+async function fetchAllPages(
+  queryLabel: string,
+  fetchPage: (
+    from: number,
+    to: number,
+  ) => PromiseLike<{ data: unknown[] | null; error: { message: string } | null }>,
+): Promise<Record<string, unknown>[]> {
+  const rows: Record<string, unknown>[] = [];
+  for (let offset = 0; ; offset += SUPABASE_PAGE_SIZE) {
+    const { data, error } = await fetchPage(
+      offset,
+      offset + SUPABASE_PAGE_SIZE - 1,
+    );
+    if (error) {
+      throw new Error(`${queryLabel} failed: ${error.message}`);
+    }
+    const batch = (data ?? []) as Record<string, unknown>[];
+    rows.push(...batch);
+    if (batch.length < SUPABASE_PAGE_SIZE) {
+      break;
+    }
+  }
+  return rows;
+}
+
+/**
+ * Map a partial camelCase `AdminSettings` patch to `public.admin_settings` snake_case columns.
+ * Excludes `id` so singleton row identity is never overwritten.
+ */
+export function toSupabaseAdminSettingsPatch(
+  patch: Partial<AdminSettings>,
+): Record<string, unknown> {
+  const mapped: Record<string, unknown> = {};
+  if (patch.nzdPerUsd !== undefined) mapped.nzd_per_usd = patch.nzdPerUsd;
+  if (patch.exchangeYieldMode !== undefined) {
+    mapped.exchange_yield_mode = patch.exchangeYieldMode;
+  }
+  if (patch.exchangeYieldRate !== undefined) {
+    mapped.exchange_yield_rate = patch.exchangeYieldRate;
+  }
+  if (patch.nzMarginalTaxRate !== undefined) {
+    mapped.nz_marginal_tax_rate = patch.nzMarginalTaxRate;
+  }
+  if (patch.nzAccLevyRate !== undefined) {
+    mapped.nz_acc_levy_rate = patch.nzAccLevyRate;
+  }
+  if (patch.activeSkin !== undefined) mapped.active_skin = patch.activeSkin;
+  if (patch.activeTierId !== undefined) mapped.active_tier_id = patch.activeTierId;
+  if (patch.overtimeDurationSec !== undefined) {
+    mapped.overtime_duration_sec = patch.overtimeDurationSec;
+  }
+  if (patch.celebrateDurationSec !== undefined) {
+    mapped.celebrate_duration_sec = patch.celebrateDurationSec;
+  }
+  if (patch.autoRolloverNextVault !== undefined) {
+    mapped.auto_rollover_next_vault = patch.autoRolloverNextVault;
+  }
+  if (patch.allowSameUserDoubleWin !== undefined) {
+    mapped.allow_same_user_double_win = patch.allowSameUserDoubleWin;
+  }
+  if (patch.updatedAt !== undefined) mapped.updated_at = patch.updatedAt;
+  return mapped;
+}
+
+/**
+ * Update singleton `id = 1` row in `public.admin_settings` and return the saved `AdminSettings`.
+ */
+export async function updateAdminSettings(
+  patch: Partial<AdminSettings>,
+): Promise<AdminSettings> {
+  const client = getSupabaseClient();
+  const snakePatch: Record<string, unknown> = {
+    ...toSupabaseAdminSettingsPatch(patch),
+    updated_at: patch.updatedAt ?? new Date().toISOString(),
+  };
+
+  const { data, error } = await client
+    .from('admin_settings')
+    .update(snakePatch)
+    .eq('id', 1)
+    .select('*')
+    .single();
+
+  if (error) {
+    throw new Error(`Failed to update admin settings: ${error.message}`);
+  }
+  return fromSupabaseAdminSettings(data as Record<string, unknown>);
+}
+
+/**
+ * Fetch real (`is_simulated = false`) gift events, payouts, and vault runs
+ * for NZ IRD period P&L KPIs, rolling 12-month GST threshold tracking, and CSV exports.
+ */
+export async function fetchAccountingData(params: {
+  startIso: string;
+  endIso: string;
+  rolling12mStartIso: string;
+}): Promise<{
+  giftsInPeriod: GiftEvent[];
+  rolling12mGifts: GiftEvent[];
+  payouts: WinnerPayout[];
+  runs: VaultRun[];
+}> {
+  const client = getSupabaseClient();
+
+  const [periodGiftRows, rollingGiftRows, payoutRows, runRows] =
+    await Promise.all([
+      fetchAllPages('Period gift events fetch', (from, to) =>
+        client
+          .from('gift_events')
+          .select('*')
+          .eq('is_simulated', false)
+          .gte('occurred_at', params.startIso)
+          .lte('occurred_at', params.endIso)
+          .order('occurred_at', { ascending: true })
+          .range(from, to),
+      ),
+      fetchAllPages('Rolling 12m gift events fetch', (from, to) =>
+        client
+          .from('gift_events')
+          .select('*')
+          .eq('is_simulated', false)
+          .gte('occurred_at', params.rolling12mStartIso)
+          .order('occurred_at', { ascending: true })
+          .range(from, to),
+      ),
+      fetchAllPages('Winner payouts fetch', (from, to) =>
+        client
+          .from('winner_payouts')
+          .select('*, vault_runs(vault_code, is_simulated)')
+          .order('created_at', { ascending: true })
+          .range(from, to),
+      ),
+      fetchAllPages('Vault runs fetch', (from, to) =>
+        client
+          .from('vault_runs')
+          .select('*')
+          .eq('is_simulated', false)
+          .gte('started_at', params.startIso)
+          .lte('started_at', params.endIso)
+          .order('started_at', { ascending: true })
+          .range(from, to),
+      ),
+    ]);
+
+  const payouts: WinnerPayout[] = [];
+  for (const row of payoutRows) {
+    const relObj = unwrapVaultRunRelation(row.vault_runs);
+    if (Boolean(relObj.is_simulated)) {
+      continue;
+    }
+    payouts.push(fromSupabaseWinnerPayout(row));
+  }
+
+  return {
+    giftsInPeriod: periodGiftRows.map(fromSupabaseGiftEvent),
+    rolling12mGifts: rollingGiftRows.map(fromSupabaseGiftEvent),
+    payouts,
+    runs: runRows.map(fromSupabaseVaultRun),
+  };
+}
+
+/**
+ * Fetch specific real (`is_simulated = false`) `vault_runs` by ID so CSV exports
+ * always resolve `vaultCode` even when a run started before the period window.
+ */
+export async function fetchVaultRunsByIds(ids: string[]): Promise<VaultRun[]> {
+  const uniqueIds = Array.from(new Set(ids.map((id) => id.trim()).filter(Boolean)));
+  if (uniqueIds.length === 0) return [];
+
+  const client = getSupabaseClient();
+  const runs: VaultRun[] = [];
+  const chunkSize = 50;
+
+  for (let i = 0; i < uniqueIds.length; i += chunkSize) {
+    const chunk = uniqueIds.slice(i, i + chunkSize);
+    const { data, error } = await client
+      .from('vault_runs')
+      .select('*')
+      .eq('is_simulated', false)
+      .in('id', chunk);
+
+    if (error) {
+      throw new Error(`Failed to fetch referenced vault runs: ${error.message}`);
+    }
+    for (const row of data ?? []) {
+      runs.push(fromSupabaseVaultRun(row as Record<string, unknown>));
+    }
+  }
+  return runs;
+}
+
+/**
+ * Fetch paginated read-only `gift_events` ledger joined with `vault_runs.vault_code`.
+ * Excludes simulated rows by default unless `includeSimulated` is true.
+ */
+export async function fetchGiftAuditLog(params: {
+  handleSearch?: string;
+  vaultRunId?: string;
+  phase?: 'active' | 'overtime' | 'all';
+  includeSimulated?: boolean;
+  startIso?: string;
+  endIso?: string;
+  page: number;
+  pageSize: number;
+}): Promise<{
+  rows: Array<GiftEvent & { vaultCode?: string }>;
+  totalCount: number;
+}> {
+  const client = getSupabaseClient();
+  const safePage = Math.max(1, Math.floor(params.page));
+  const safePageSize = Math.max(1, Math.floor(params.pageSize));
+  const from = (safePage - 1) * safePageSize;
+  const to = from + safePageSize - 1;
+
+  let query = client
+    .from('gift_events')
+    .select('*, vault_runs(vault_code)', { count: 'exact' })
+    .order('occurred_at', { ascending: false })
+    .range(from, to);
+
+  if (!params.includeSimulated) {
+    query = query.eq('is_simulated', false);
+  }
+  if (params.vaultRunId && params.vaultRunId !== 'all') {
+    query = query.eq('vault_run_id', params.vaultRunId);
+  }
+  if (params.phase && params.phase !== 'all') {
+    query = query.eq('phase', params.phase);
+  }
+  if (params.startIso) {
+    query = query.gte('occurred_at', params.startIso);
+  }
+  if (params.endIso) {
+    query = query.lte('occurred_at', params.endIso);
+  }
+  const cleanSearch = params.handleSearch?.trim();
+  if (cleanSearch) {
+    const escaped = cleanSearch.replace(/[\\%_]/g, (ch) => `\\${ch}`);
+    query = query.ilike('handle', `%${escaped}%`);
+  }
+
+  const { data, error, count } = await query;
+  if (error) {
+    throw new Error(`Failed to load gift audit log: ${error.message}`);
+  }
+
+  const rows = (data ?? []).map((rawRow) => {
+    const row = rawRow as Record<string, unknown>;
+    const relObj = unwrapVaultRunRelation(row.vault_runs);
+    return {
+      ...fromSupabaseGiftEvent(row),
+      vaultCode: relObj.vault_code != null ? String(relObj.vault_code) : undefined,
+    };
+  });
+
+  return {
+    rows,
+    totalCount: count ?? 0,
+  };
 }
 
 /**

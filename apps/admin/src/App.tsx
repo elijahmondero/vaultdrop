@@ -10,6 +10,8 @@ import { LoginPage } from './components/LoginPage';
 import { HealthStrip } from './components/HealthStrip';
 import { LiveOpsTab } from './components/LiveOpsTab';
 import { FulfillmentTab } from './components/FulfillmentTab';
+import { AccountingTab } from './components/AccountingTab';
+import { AuditLogTab } from './components/AuditLogTab';
 
 type AdminTab = 'live_ops' | 'fulfillment' | 'accounting' | 'audit_log';
 
@@ -245,31 +247,15 @@ export function App() {
           )}
 
           {activeTab === 'accounting' && (
-            <section className="rounded-xl border border-dashed border-[#252a38] bg-[#13161f] p-8 text-center space-y-2">
-              <h2 className="text-base font-bold text-[#f3f5f9]">
-                NZ IRD Accounting & Margin Calculator
-              </h2>
-              <p className="text-xs text-[#9aa3b5] max-w-xl mx-auto leading-relaxed">
-                Scheduled for Task 8: NZ IRD period KPIs, rolling 12-month
-                NZ$60,000 GST threshold meter, editable{' '}
-                <code className="font-mono text-[#f3f5f9]">admin_settings</code>,
-                Tier Margin Calculator, and 3 IRD CSV exports.
-              </p>
-            </section>
+            <AccountingTab
+              activeRun={liveOps.activeRun}
+              tiers={liveOps.tiers}
+              settings={liveOps.settings}
+              onSettingsUpdated={refreshLiveOps}
+            />
           )}
 
-          {activeTab === 'audit_log' && (
-            <section className="rounded-xl border border-dashed border-[#252a38] bg-[#13161f] p-8 text-center space-y-2">
-              <h2 className="text-base font-bold text-[#f3f5f9]">
-                Gift Audit Log
-              </h2>
-              <p className="text-xs text-[#9aa3b5] max-w-xl mx-auto leading-relaxed">
-                Scheduled for Task 8: Searchable, paginated read-only{' '}
-                <code className="font-mono text-[#f3f5f9]">gift_events</code>{' '}
-                ledger filtered by @handle, vault run, phase, and date range.
-              </p>
-            </section>
-          )}
+          {activeTab === 'audit_log' && <AuditLogTab />}
         </main>
       </div>
     </div>
