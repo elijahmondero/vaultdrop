@@ -13,7 +13,7 @@ import {
 } from '@vaultdrop/shared';
 import { openVaultDb } from '../../storage/db.js';
 import { VaultRepository } from '../../storage/repository.js';
-import { VaultEngine, type GiftIngestInput } from '../engine.js';
+import { VaultEngine, type EngineSettingsChangedEvent, type GiftIngestInput } from '../engine.js';
 
 function makeSettings(overrides: Partial<AdminSettings> = {}): AdminSettings {
   return {
@@ -814,5 +814,176 @@ describe('VaultEngine', () => {
     expect(
       (db.prepare('SELECT COUNT(*) AS cnt FROM winner_payouts').get() as { cnt: number }).cnt,
     ).toBe(2);
+  });
+
+  it('updates live FX, exchange yield, tax rate, overtime, rollover, and double-win via updateSettings() and persists to SQLite', () => {
+    const dbPath = createTempDbPath();
+    let nowMs = Date.parse('2026-12-06T12:00:00.000Z');
+    const { db, repo } = createRepo(dbPath);
+    const engine = new VaultEngine(repo, DEFAULT_TIERS, makeSettings(), { now: () => nowMs });
+    engine.hydrate();
+
+    const overlayEvents: OverlayDeltaEvent[] = [];
+    const settingsEvents: EngineSettingsChangedEvent[] = [];
+    engine.on('overlay_event', (ev: OverlayDeltaEvent) => overlayEvents.push(ev));
+    engine.on('settings_changed', (ev: EngineSettingsChangedEvent) => settingsEvents.push(ev));
+
+    // Invalid activeTierId should preserve existing valid activeTierId ('galaxy'), while skin change emits skin_changed
+    engine.updateSettings({
+      id: 1,
+      nzdPerUsd: 2.0,
+      exchangeYieldMode: 'cashout_gst',
+      exchangeYieldRate: 0.4,
+      nzMarginalTaxRate: 0.39,
+      nzAccLevyRate: 0.0167,
+      activeSkin: 'cyber',
+      activeTierId: 'nonexistent-tier',
+      overtimeDurationSec: 45,
+      celebrateDurationSec: 4,
+      autoRolloverNextVault: false,
+      allowSameUserDoubleWin: false,
+      updatedAt: '2026-12-06T12:05:00.000Z',
+    });
+
+    expect(engine.getSettings()).toMatchObject({
+      nzdPerUsd: 2.0,
+      exchangeYieldMode: 'cashout_gst',
+      exchangeYieldRate: 0.4,
+      nzMarginalTaxRate: 0.39,
+      nzAccLevyRate: 0.0167,
+      activeSkin: 'cyber',
+      activeTierId: 'galaxy',
+      overtimeDurationSec: 45,
+      celebrateDurationSec: 4,
+      autoRolloverNextVault: false,
+      allowSameUserDoubleWin: false,
+    });
+    expect(overlayEvents).toContainEqual({ type: 'skin_changed', data: { skin: 'cyber' } });
+    // Inbound updateSettings must not echo back settings_changed
+    expect(settingsEvents).toHaveLength(0);
+    expect(repo.loadSettings()).toMatchObject({
+      nzdPerUsd: 2.0,
+      exchangeYieldRate: 0.4,
+      nzAccLevyRate: 0.0167,
+      overtimeDurationSec: 45,
+      autoRolloverNextVault: false,
+      allowSameUserDoubleWin: false,
+    });
+
+    // Subsequent gifts and crack/finalization use updated FX, yield, tax, overtime, double-win, and manual rollover
+    engine.ingestGift(
+      makeGiftInput({
+        tiktokUserId: 'uA',
+        handle: '@alice',
+        giftName: 'Money Gun',
+        unitCoins: 500,
+        occurredAt: new Date(nowMs),
+      }),
+    );
+    nowMs += 1_000;
+    engine.ingestGift(
+      makeGiftInput({
+        tiktokUserId: 'uB',
+        handle: '@bob',
+        giftName: 'Whale',
+        unitCoins: 2150,
+        occurredAt: new Date(nowMs),
+      }),
+    );
+
+    expect(engine.getOverlaySnapshot().overtimeLeftSec).toBe(45);
+
+    const giftFxRows = db
+      .prepare('SELECT fx_nzd_per_usd_snapshot FROM gift_events')
+      .all() as Array<{ fx_nzd_per_usd_snapshot: number }>;
+    expect(giftFxRows.every((r) => r.fx_nzd_per_usd_snapshot === 2.0)).toBe(true);
+
+    // Advance 45s to finalize overtime -> double-win false rolls finalBlow to @alice
+    nowMs += 45_000;
+    engine.tick(nowMs);
+
+    const run = engine.getActiveRun(false);
+    expect(run.status).toBe('celebrate');
+    expect(run.fxNzdPerUsdSnapshot).toBe(2.0);
+    expect(run.exchangeYieldSnapshot).toBe(0.4);
+    expect(run.taxRateSnapshot).toBeCloseTo(0.4067, 6);
+    expect(run.mvpHandle).toBe('@bob');
+    expect(run.finalBlowHandle).toBe('@alice');
+
+    // MVP prize = 1000 coins at yield 0.40 -> 1000 / 80 = $12.50 USD -> $25.00 NZD
+    const mvpPayout = db
+      .prepare("SELECT est_swap_usd, est_swap_nzd FROM winner_payouts WHERE role = 'mvp'")
+      .get() as { est_swap_usd: number; est_swap_nzd: number };
+    expect(mvpPayout).toEqual({ est_swap_usd: 12.5, est_swap_nzd: 25.0 });
+
+    // Celebrate finishes after 4s and pauses because autoRolloverNextVault = false
+    nowMs += 4_000;
+    engine.tick(nowMs);
+    expect(engine.getOverlaySnapshot().phase).toBe('completed');
+    expect(engine.getOverlaySnapshot().pausedForManualStart).toBe(true);
+
+    // Restarted engine hydrates the persisted settings from SQLite
+    db.close();
+    const { repo: repo2 } = createRepo(dbPath);
+    const restarted = new VaultEngine(repo2, DEFAULT_TIERS, makeSettings(), { now: () => nowMs });
+    restarted.hydrate();
+    expect(restarted.getSettings()).toMatchObject({
+      nzdPerUsd: 2.0,
+      exchangeYieldMode: 'cashout_gst',
+      nzAccLevyRate: 0.0167,
+      activeSkin: 'cyber',
+      overtimeDurationSec: 45,
+      autoRolloverNextVault: false,
+      allowSameUserDoubleWin: false,
+    });
+  });
+
+  it('emits settings_changed when applyAdminCommand or rollover mutates activeSkin or activeTierId (live only for tiers)', () => {
+    let nowMs = Date.parse('2026-12-06T12:00:00.000Z');
+    const { repo } = createRepo();
+    const engine = new VaultEngine(
+      repo,
+      DEFAULT_TIERS,
+      makeSettings({ overtimeDurationSec: 10, celebrateDurationSec: 5, autoRolloverNextVault: true }),
+      { now: () => nowMs },
+    );
+    engine.hydrate();
+
+    const emitted: EngineSettingsChangedEvent[] = [];
+    engine.on('settings_changed', (ev: EngineSettingsChangedEvent) => emitted.push(ev));
+
+    engine.applyAdminCommand(makeCommand('swap_skin', { skin: 'newyear' }));
+    engine.applyAdminCommand(makeCommand('queue_tier', { tierId: 'whale' }));
+    engine.applyAdminCommand(makeCommand('start_next_vault', { tierId: 'interstellar' }));
+
+    expect(emitted).toEqual([
+      { activeSkin: 'newyear', activeTierId: 'galaxy' },
+      { activeSkin: 'newyear', activeTierId: 'whale' },
+      { activeSkin: 'newyear', activeTierId: 'interstellar' },
+    ]);
+
+    // Simulator queue_tier/start_next_vault must NOT mutate live activeTierId or emit tier changes
+    emitted.length = 0;
+    engine.setAdapterMode('simulator');
+    engine.applyAdminCommand(makeCommand('queue_tier', { tierId: 'lion' }));
+    engine.applyAdminCommand(makeCommand('start_next_vault', { tierId: 'ttu' }));
+    expect(emitted).toEqual([]);
+    expect(engine.getSettings().activeTierId).toBe('interstellar');
+
+    // Back in live mode, mid-run rollover applying queuedTierId emits settings_changed
+    engine.setAdapterMode('tiktok_connector');
+    engine.ingestGift(
+      makeGiftInput({ unitCoins: 26000, occurredAt: new Date(nowMs) }),
+    );
+    engine.applyAdminCommand(makeCommand('queue_tier', { tierId: 'galaxy' }));
+    emitted.length = 0;
+
+    nowMs += 10_000;
+    engine.tick(nowMs); // overtime -> celebrate
+    nowMs += 5_000;
+    engine.tick(nowMs); // celebrate -> rollover applying queuedTierId 'galaxy'
+
+    expect(engine.getOverlaySnapshot().tierId).toBe('galaxy');
+    expect(emitted).toEqual([{ activeSkin: 'newyear', activeTierId: 'galaxy' }]);
   });
 });

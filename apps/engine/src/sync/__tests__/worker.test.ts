@@ -7,6 +7,7 @@ import {
   DEFAULT_ADMIN_SETTINGS,
   DEFAULT_TIERS,
   type AdminCommand,
+  type AdminSettings,
   type EngineAlert,
   type EngineHeartbeat,
   type GiftEvent,
@@ -21,6 +22,7 @@ import type { AdapterStatus } from '../../adapters/types.js';
 import {
   SupabaseSyncWorker,
   fromSupabaseAdminCommand,
+  fromSupabaseAdminSettings,
   toSupabaseAlert,
   toSupabaseGiftEvent,
   toSupabaseHeartbeat,
@@ -118,9 +120,15 @@ class SpySupabaseTransport implements SupabaseTransport {
   }> = [];
   public realtimeListeners: Array<(cmd: AdminCommand) => void> = [];
   public unsubscribedCount = 0;
+  public remoteSettings: AdminSettings | null = null;
+  public readonly settingsPatches: Array<
+    Partial<Pick<AdminSettings, 'activeSkin' | 'activeTierId'>>
+  > = [];
 
   public failUpsertRunsWith: Error | null = null;
   public failInsertGiftsWith: Error | null = null;
+  public failFetchSettingsWith: Error | null = null;
+  public failPatchSettingsWith: Error | null = null;
 
   async upsertVaultRuns(rows: Record<string, unknown>[]): Promise<void> {
     this.callLog.push('upsertVaultRuns');
@@ -173,6 +181,24 @@ class SpySupabaseTransport implements SupabaseTransport {
     return () => {
       this.unsubscribedCount += 1;
     };
+  }
+
+  async fetchAdminSettings(): Promise<AdminSettings | null> {
+    this.callLog.push('fetchAdminSettings');
+    if (this.failFetchSettingsWith) {
+      throw this.failFetchSettingsWith;
+    }
+    return this.remoteSettings ? { ...this.remoteSettings } : null;
+  }
+
+  async updateAdminSettingsPatch(
+    patch: Partial<Pick<AdminSettings, 'activeSkin' | 'activeTierId'>>,
+  ): Promise<void> {
+    this.callLog.push('updateAdminSettingsPatch');
+    if (this.failPatchSettingsWith) {
+      throw this.failPatchSettingsWith;
+    }
+    this.settingsPatches.push({ ...patch });
   }
 }
 
@@ -371,6 +397,38 @@ describe('SupabaseSyncWorker & Mappers', () => {
       errorMessage: null,
       createdAt: '2026-12-06T10:04:00.000Z',
       appliedAt: null,
+    });
+
+    expect(
+      fromSupabaseAdminSettings({
+        id: 1,
+        nzd_per_usd: '1.9250',
+        exchange_yield_mode: 'cashout_gst',
+        exchange_yield_rate: '0.4000',
+        nz_marginal_tax_rate: '0.3900',
+        nz_acc_levy_rate: '0.0167',
+        active_skin: 'cyber',
+        active_tier_id: 'whale',
+        overtime_duration_sec: 120,
+        celebrate_duration_sec: 8,
+        auto_rollover_next_vault: false,
+        allow_same_user_double_win: false,
+        updated_at: '2026-12-06T10:05:00.000Z',
+      }),
+    ).toEqual({
+      id: 1,
+      nzdPerUsd: 1.925,
+      exchangeYieldMode: 'cashout_gst',
+      exchangeYieldRate: 0.4,
+      nzMarginalTaxRate: 0.39,
+      nzAccLevyRate: 0.0167,
+      activeSkin: 'cyber',
+      activeTierId: 'whale',
+      overtimeDurationSec: 120,
+      celebrateDurationSec: 8,
+      autoRolloverNextVault: false,
+      allowSameUserDoubleWin: false,
+      updatedAt: '2026-12-06T10:05:00.000Z',
     });
   });
 
@@ -865,9 +923,10 @@ describe('SupabaseSyncWorker & Mappers', () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(repo.countPendingOutbox()).toBe(0);
 
-    // 5s -> command poll loop
+    // 5s -> command poll + settings sync loop
     await vi.advanceTimersByTimeAsync(3000);
     expect(transport.callLog).toContain('fetchPendingCommands');
+    expect(transport.callLog).toContain('fetchAdminSettings');
 
     // 10s -> heartbeat loop
     await vi.advanceTimersByTimeAsync(5000);
@@ -876,8 +935,195 @@ describe('SupabaseSyncWorker & Mappers', () => {
     worker.stop();
     expect(transport.unsubscribedCount).toBe(1);
 
+    // After stop(), settings_changed listener is detached and timers do not fire
     const callsBefore = transport.callLog.length;
+    engine.applyAdminCommand({
+      id: 'cmd-after-stop',
+      commandType: 'swap_skin',
+      payload: { skin: 'cyber' },
+      status: 'pending',
+      createdAt: '2026-12-06T12:00:20.000Z',
+    });
     await vi.advanceTimersByTimeAsync(20_000);
     expect(transport.callLog.length).toBe(callsBefore);
+  });
+
+  it('syncSettingsOnce() pulls updated admin_settings from transport, applies them to VaultEngine, and ignores unchanged polls', async () => {
+    const { repo, engine, logger, adapterStatus, getNowMs } = createHarness();
+    const transport = new SpySupabaseTransport();
+
+    const worker = new SupabaseSyncWorker({
+      repo,
+      engine,
+      logger,
+      transport,
+      engineId: 'engine-settings-pull',
+      appVersion: '0.1.0',
+      getAdapterStatus: () => adapterStatus,
+      getEventsLastMin: () => 0,
+      now: getNowMs,
+    });
+
+    // Empty row returns false cleanly
+    expect(await worker.syncSettingsOnce()).toBe(false);
+
+    transport.remoteSettings = {
+      ...DEFAULT_ADMIN_SETTINGS,
+      nzdPerUsd: 1.98,
+      exchangeYieldMode: 'cashout_gst',
+      exchangeYieldRate: 0.4,
+      nzMarginalTaxRate: 0.39,
+      nzAccLevyRate: 0.0167,
+      activeSkin: 'cyber',
+      activeTierId: 'whale',
+      overtimeDurationSec: 90,
+      autoRolloverNextVault: false,
+      allowSameUserDoubleWin: false,
+      updatedAt: '2026-12-06T12:01:00.000Z',
+    };
+
+    const overlayEvents: string[] = [];
+    engine.on('overlay_event', (ev: { type: string }) => overlayEvents.push(ev.type));
+
+    const applied = await worker.syncSettingsOnce();
+    expect(applied).toBe(true);
+    expect(engine.getSettings()).toMatchObject({
+      nzdPerUsd: 1.98,
+      exchangeYieldMode: 'cashout_gst',
+      exchangeYieldRate: 0.4,
+      nzMarginalTaxRate: 0.39,
+      nzAccLevyRate: 0.0167,
+      activeSkin: 'cyber',
+      activeTierId: 'whale',
+      overtimeDurationSec: 90,
+      autoRolloverNextVault: false,
+      allowSameUserDoubleWin: false,
+    });
+    expect(engine.getOverlaySnapshot().skin).toBe('cyber');
+    expect(overlayEvents).toContain('skin_changed');
+    expect(transport.settingsPatches).toEqual([]);
+
+    // Unchanged remote settings (even with a newer updatedAt timestamp) should be ignored
+    transport.remoteSettings = {
+      ...transport.remoteSettings,
+      updatedAt: '2026-12-06T12:02:00.000Z',
+    };
+    expect(await worker.syncSettingsOnce()).toBe(false);
+
+    // Fetch error is caught and logged cleanly without throwing
+    transport.failFetchSettingsWith = new Error('Supabase read timeout');
+    expect(await worker.syncSettingsOnce()).toBe(false);
+  });
+
+  it('pushes { activeSkin, activeTierId } on swap_skin/queue_tier and avoids clobbering in-flight pushes during syncSettingsOnce()', async () => {
+    const { repo, engine, logger, adapterStatus, getNowMs } = createHarness();
+    const transport = new SpySupabaseTransport();
+
+    const worker = new SupabaseSyncWorker({
+      repo,
+      engine,
+      logger,
+      transport,
+      engineId: 'engine-settings-push',
+      appVersion: '0.1.0',
+      getAdapterStatus: () => adapterStatus,
+      getEventsLastMin: () => 0,
+      now: getNowMs,
+    });
+
+    // 1. swap_skin + queue_tier push back to transport.updateAdminSettingsPatch
+    engine.applyAdminCommand({
+      id: 'cmd-skin',
+      commandType: 'swap_skin',
+      payload: { skin: 'cyber' },
+      status: 'pending',
+      createdAt: '2026-12-06T12:00:00.000Z',
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    engine.applyAdminCommand({
+      id: 'cmd-tier',
+      commandType: 'queue_tier',
+      payload: { tierId: 'whale' },
+      status: 'pending',
+      createdAt: '2026-12-06T12:00:01.000Z',
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(transport.settingsPatches).toEqual([
+      { activeSkin: 'cyber', activeTierId: 'galaxy' },
+      { activeSkin: 'cyber', activeTierId: 'whale' },
+    ]);
+
+    // 2. While a new push is in flight, syncSettingsOnce() must NOT clobber local activeSkin/activeTierId with stale remote
+    let resolvePatch!: () => void;
+    const originalPatch = transport.updateAdminSettingsPatch.bind(transport);
+    transport.updateAdminSettingsPatch = (patch) => {
+      transport.callLog.push('updateAdminSettingsPatch');
+      transport.settingsPatches.push({ ...patch });
+      return new Promise<void>((resolve) => {
+        resolvePatch = resolve;
+      });
+    };
+
+    engine.applyAdminCommand({
+      id: 'cmd-skin-inflight',
+      commandType: 'swap_skin',
+      payload: { skin: 'newyear' },
+      status: 'pending',
+      createdAt: '2026-12-06T12:00:02.000Z',
+    });
+
+    // Stale remote still has old skin/tier, plus updated accounting FX rate 2.04
+    transport.remoteSettings = {
+      ...DEFAULT_ADMIN_SETTINGS,
+      nzdPerUsd: 2.04,
+      activeSkin: 'christmas',
+      activeTierId: 'galaxy',
+      updatedAt: '2026-12-06T12:00:02.500Z',
+    };
+
+    const syncedDuringInflight = await worker.syncSettingsOnce();
+    expect(syncedDuringInflight).toBe(true);
+    expect(engine.getSettings()).toMatchObject({
+      nzdPerUsd: 2.04,
+      activeSkin: 'newyear',
+      activeTierId: 'whale',
+    });
+
+    resolvePatch();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // 3. Offline patch failure never throws and retries cleanly on next syncSettingsOnce()
+    transport.updateAdminSettingsPatch = originalPatch;
+    transport.failPatchSettingsWith = new Error('offline patch error');
+    engine.applyAdminCommand({
+      id: 'cmd-tier-offline',
+      commandType: 'queue_tier',
+      payload: { tierId: 'lion' },
+      status: 'pending',
+      createdAt: '2026-12-06T12:00:03.000Z',
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(engine.getSettings().activeTierId).toBe('lion');
+
+    // Recover network -> next syncSettingsOnce flushes pending patch and preserves 'lion'
+    transport.failPatchSettingsWith = null;
+    transport.remoteSettings = {
+      ...DEFAULT_ADMIN_SETTINGS,
+      nzdPerUsd: 2.04,
+      activeSkin: 'newyear',
+      activeTierId: 'whale',
+    };
+    await worker.syncSettingsOnce();
+    expect(transport.settingsPatches.at(-1)).toEqual({
+      activeSkin: 'newyear',
+      activeTierId: 'lion',
+    });
+    expect(engine.getSettings().activeTierId).toBe('lion');
   });
 });

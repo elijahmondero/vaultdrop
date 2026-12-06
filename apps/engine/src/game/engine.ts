@@ -49,6 +49,11 @@ type ActiveHitEntry = {
   totalCoins: number;
 };
 
+export type EngineSettingsChangedEvent = {
+  activeSkin: SkinKey;
+  activeTierId: string;
+};
+
 type SlotState = {
   isSimulated: boolean;
   run: VaultRun;
@@ -162,6 +167,13 @@ export class VaultEngine extends EventEmitter {
 
   private emitOverlay(event: OverlayDeltaEvent): void {
     this.emit('overlay_event', event);
+  }
+
+  private emitSettingsChanged(): void {
+    this.emit('settings_changed', {
+      activeSkin: this.settings.activeSkin,
+      activeTierId: this.settings.activeTierId,
+    } satisfies EngineSettingsChangedEvent);
   }
 
   private requireHydratedLiveSlot(): SlotState {
@@ -631,6 +643,7 @@ export class VaultEngine extends EventEmitter {
         this.settings = { ...this.settings, activeSkin: skin, updatedAt: nowIso };
         this.repo.saveSettings(this.settings);
         this.emitOverlay({ type: 'skin_changed', data: { skin } });
+        this.emitSettingsChanged();
         return;
       }
 
@@ -639,6 +652,7 @@ export class VaultEngine extends EventEmitter {
         if (!slot.isSimulated) {
           this.settings = { ...this.settings, activeTierId: tier.id, updatedAt: nowIso };
           this.repo.saveSettings(this.settings);
+          this.emitSettingsChanged();
         }
 
         if (
@@ -798,6 +812,40 @@ export class VaultEngine extends EventEmitter {
    */
   getSettings(): AdminSettings {
     return { ...this.settings };
+  }
+
+  /**
+   * Merge and persist updated `AdminSettings` (e.g. synced from Supabase `admin_settings`),
+   * preserving a valid `activeTierId` in `this.tiers` and emitting `skin_changed` when `activeSkin` changes.
+   */
+  updateSettings(next: AdminSettings): void {
+    const prevSkin = this.settings.activeSkin;
+    const validSkin = VALID_SKINS.has(next.activeSkin)
+      ? next.activeSkin
+      : this.settings.activeSkin;
+    const validTierId =
+      typeof next.activeTierId === 'string' && next.activeTierId in this.tiers
+        ? next.activeTierId
+        : this.settings.activeTierId in this.tiers
+          ? this.settings.activeTierId
+          : (Object.keys(this.tiers)[0] ?? this.settings.activeTierId);
+
+    this.settings = {
+      ...this.settings,
+      ...next,
+      id: 1,
+      activeSkin: validSkin,
+      activeTierId: validTierId,
+      updatedAt: next.updatedAt ?? new Date(this.now()).toISOString(),
+    };
+    this.repo.saveSettings(this.settings);
+
+    if (this.settings.activeSkin !== prevSkin) {
+      this.emitOverlay({
+        type: 'skin_changed',
+        data: { skin: this.settings.activeSkin },
+      });
+    }
   }
 
   private prependTicker(slot: SlotState, entry: { handle: string; prize: string }): void {
@@ -984,6 +1032,8 @@ export class VaultEngine extends EventEmitter {
   }
 
   private spawnNextVault(slot: SlotState, nowMs: number): void {
+    const prevTierId = this.settings.activeTierId;
+    const hadQueuedTier = slot.queuedTierId !== null;
     const defaultTierId = slot.isSimulated ? slot.run.tierId : this.settings.activeTierId;
     const nextTierId = slot.queuedTierId ?? defaultTierId;
     const tier = this.resolveTierOrDefault(nextTierId);
@@ -999,6 +1049,18 @@ export class VaultEngine extends EventEmitter {
     slot.pausedForManualStart = false;
     slot.activePhaseHitHistory = [];
     slot.lastTickMs = nowMs;
+
+    if (!slot.isSimulated && (hadQueuedTier || tier.id !== prevTierId)) {
+      if (this.settings.activeTierId !== tier.id) {
+        this.settings = {
+          ...this.settings,
+          activeTierId: tier.id,
+          updatedAt: new Date(nowMs).toISOString(),
+        };
+        this.repo.saveSettings(this.settings);
+      }
+      this.emitSettingsChanged();
+    }
 
     this.emitOverlay({
       type: 'vault_reset',
@@ -1043,6 +1105,8 @@ export class VaultEngine extends EventEmitter {
 
     if (!slot.isSimulated && slot.run.status === 'active') {
       // Zero-coin active live run: replace cleanly in-place so VD-### does not advance unnecessarily
+      const prevTierId = this.settings.activeTierId;
+      const hadQueuedTier = slot.queuedTierId !== null;
       const tier = this.resolveTierOrDefault(slot.queuedTierId ?? this.settings.activeTierId);
       const resetRun = {
         ...cloneRun(slot.run),
@@ -1065,6 +1129,13 @@ export class VaultEngine extends EventEmitter {
       slot.pausedForManualStart = false;
       slot.activePhaseHitHistory = [];
       slot.lastTickMs = nowMs;
+      if (hadQueuedTier || tier.id !== prevTierId) {
+        if (this.settings.activeTierId !== tier.id) {
+          this.settings = { ...this.settings, activeTierId: tier.id, updatedAt: nowIso };
+          this.repo.saveSettings(this.settings);
+        }
+        this.emitSettingsChanged();
+      }
       this.emitOverlay({
         type: 'vault_reset',
         data: { snapshot: this.buildSnapshotForSlot(slot) },

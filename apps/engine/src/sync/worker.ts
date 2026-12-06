@@ -4,14 +4,17 @@ import type {
   AdapterMode,
   AdminCommand,
   AdminCommandType,
+  AdminSettings,
   EngineAlert,
   EngineHeartbeat,
+  ExchangeYieldMode,
   GiftEvent,
+  SkinKey,
   VaultRun,
   WinnerPayout,
 } from '@vaultdrop/shared';
 import type { AdapterStatus } from '../adapters/types.js';
-import type { VaultEngine } from '../game/engine.js';
+import type { EngineSettingsChangedEvent, VaultEngine } from '../game/engine.js';
 import type { JsonlLogger } from '../observability/logger.js';
 import type { OutboxEntityType, OutboxItem, VaultRepository } from '../storage/repository.js';
 
@@ -36,6 +39,10 @@ export interface SupabaseTransport {
     errorMessage?: string,
   ): Promise<void>;
   subscribeAdminCommands(onCommand: (cmd: AdminCommand) => void): () => void;
+  fetchAdminSettings(): Promise<AdminSettings | null>;
+  updateAdminSettingsPatch(
+    patch: Partial<Pick<AdminSettings, 'activeSkin' | 'activeTierId'>>,
+  ): Promise<void>;
 }
 
 export interface SupabaseSyncWorkerOptions {
@@ -198,6 +205,43 @@ export function fromSupabaseAdminCommand(row: Record<string, unknown>): AdminCom
 }
 
 /**
+ * Map a `public.admin_settings` snake_case row to camelCase `AdminSettings`.
+ */
+export function fromSupabaseAdminSettings(row: Record<string, unknown>): AdminSettings {
+  return {
+    id: Number(row.id),
+    nzdPerUsd: Number(row.nzd_per_usd),
+    exchangeYieldMode: String(row.exchange_yield_mode) as ExchangeYieldMode,
+    exchangeYieldRate: Number(row.exchange_yield_rate),
+    nzMarginalTaxRate: Number(row.nz_marginal_tax_rate),
+    nzAccLevyRate: Number(row.nz_acc_levy_rate),
+    activeSkin: String(row.active_skin) as SkinKey,
+    activeTierId: String(row.active_tier_id),
+    overtimeDurationSec: Number(row.overtime_duration_sec),
+    celebrateDurationSec: Number(row.celebrate_duration_sec),
+    autoRolloverNextVault: Boolean(row.auto_rollover_next_vault),
+    allowSameUserDoubleWin: Boolean(row.allow_same_user_double_win),
+    updatedAt: row.updated_at != null ? String(row.updated_at) : undefined,
+  };
+}
+
+function areAdminSettingsEqual(a: AdminSettings, b: AdminSettings): boolean {
+  return (
+    a.nzdPerUsd === b.nzdPerUsd &&
+    a.exchangeYieldMode === b.exchangeYieldMode &&
+    a.exchangeYieldRate === b.exchangeYieldRate &&
+    a.nzMarginalTaxRate === b.nzMarginalTaxRate &&
+    a.nzAccLevyRate === b.nzAccLevyRate &&
+    a.activeSkin === b.activeSkin &&
+    a.activeTierId === b.activeTierId &&
+    a.overtimeDurationSec === b.overtimeDurationSec &&
+    a.celebrateDurationSec === b.celebrateDurationSec &&
+    a.autoRolloverNextVault === b.autoRolloverNextVault &&
+    a.allowSameUserDoubleWin === b.allowSameUserDoubleWin
+  );
+}
+
+/**
  * Create a live `SupabaseTransport` backed by `@supabase/supabase-js` using the
  * server-only `SUPABASE_SERVICE_ROLE_KEY`.
  */
@@ -304,6 +348,38 @@ export function createSupabaseTransport(
         void client.removeChannel(channel);
       };
     },
+
+    async fetchAdminSettings(): Promise<AdminSettings | null> {
+      const { data, error } = await client
+        .from('admin_settings')
+        .select('*')
+        .eq('id', 1)
+        .maybeSingle();
+      if (error) {
+        throw new Error(`fetchAdminSettings failed: ${error.message}`);
+      }
+      return data ? fromSupabaseAdminSettings(data as Record<string, unknown>) : null;
+    },
+
+    async updateAdminSettingsPatch(
+      patch: Partial<Pick<AdminSettings, 'activeSkin' | 'activeTierId'>>,
+    ): Promise<void> {
+      const snakePatch: Record<string, unknown> = {};
+      if (patch.activeSkin !== undefined) {
+        snakePatch.active_skin = patch.activeSkin;
+      }
+      if (patch.activeTierId !== undefined) {
+        snakePatch.active_tier_id = patch.activeTierId;
+      }
+      if (Object.keys(snakePatch).length === 0) {
+        return;
+      }
+      snakePatch.updated_at = new Date().toISOString();
+      const { error } = await client.from('admin_settings').update(snakePatch).eq('id', 1);
+      if (error) {
+        throw new Error(`updateAdminSettingsPatch failed: ${error.message}`);
+      }
+    },
   };
 }
 
@@ -348,6 +424,11 @@ export class SupabaseSyncWorker {
   private running = false;
   private flushingPromise: Promise<{ synced: number; failed: number }> | null = null;
   private pollingCommandsPromise: Promise<void> | null = null;
+  private syncingSettingsPromise: Promise<boolean> | null = null;
+  private settingsPushPromise: Promise<void> | null = null;
+  private queuedSettingsPatch: EngineSettingsChangedEvent | null = null;
+  private localSettingsEpoch = 0;
+  private settingsListenerAttached = false;
   private flushTimer: ReturnType<typeof setInterval> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private commandPollTimer: ReturnType<typeof setInterval> | null = null;
@@ -372,10 +453,43 @@ export class SupabaseSyncWorker {
     this.onSwitchAdapter = options.onSwitchAdapter;
     this.now = options.now ?? (() => Date.now());
     this.startedAtMs = this.now();
+
+    if (this.transport) {
+      this.attachSettingsListener();
+    }
+  }
+
+  private readonly handleEngineSettingsChanged = (patch: EngineSettingsChangedEvent): void => {
+    this.localSettingsEpoch += 1;
+    this.queuedSettingsPatch = {
+      activeSkin: patch.activeSkin,
+      activeTierId: patch.activeTierId,
+    };
+    if (!this.transport) {
+      return;
+    }
+    void this.flushPendingSettingsPatch();
+  };
+
+  private attachSettingsListener(): void {
+    if (this.settingsListenerAttached) {
+      return;
+    }
+    this.engine.on('settings_changed', this.handleEngineSettingsChanged);
+    this.settingsListenerAttached = true;
+  }
+
+  private detachSettingsListener(): void {
+    if (!this.settingsListenerAttached) {
+      return;
+    }
+    this.engine.off('settings_changed', this.handleEngineSettingsChanged);
+    this.settingsListenerAttached = false;
   }
 
   /**
-   * Start outbox flush (2s), command polling (5s), heartbeat (10s), and Realtime command subscription.
+   * Start outbox flush (2s), command + settings polling (5s), heartbeat (10s),
+   * initial settings sync, and Realtime command subscription.
    */
   start(): void {
     if (this.running) {
@@ -388,9 +502,13 @@ export class SupabaseSyncWorker {
       return;
     }
 
+    this.attachSettingsListener();
+
     this.unsubscribeCommands = this.transport.subscribeAdminCommands((cmd) => {
       void this.executeCommand(cmd);
     });
+
+    void this.syncSettingsOnce();
 
     this.flushTimer = setInterval(() => {
       void this.flushOnce();
@@ -398,6 +516,7 @@ export class SupabaseSyncWorker {
 
     this.commandPollTimer = setInterval(() => {
       void this.pollPendingCommandsOnce();
+      void this.syncSettingsOnce();
     }, COMMAND_POLL_INTERVAL_MS);
 
     this.heartbeatTimer = setInterval(() => {
@@ -406,7 +525,7 @@ export class SupabaseSyncWorker {
   }
 
   /**
-   * Stop all sync intervals and unsubscribe from Supabase Realtime.
+   * Stop all sync intervals, unsubscribe from Supabase Realtime, and detach engine listeners.
    */
   stop(): void {
     this.running = false;
@@ -426,6 +545,7 @@ export class SupabaseSyncWorker {
       this.unsubscribeCommands();
       this.unsubscribeCommands = null;
     }
+    this.detachSettingsListener();
   }
 
   /**
@@ -550,6 +670,108 @@ export class SupabaseSyncWorker {
       this.pollingCommandsPromise = null;
     });
     return this.pollingCommandsPromise;
+  }
+
+  /**
+   * Pull singleton `public.admin_settings` (`id = 1`) from Supabase and apply any changes
+   * to `VaultEngine`, while protecting in-flight engine-originated skin/tier pushes.
+   */
+  async syncSettingsOnce(): Promise<boolean> {
+    if (!this.transport) {
+      this.logDryRunOnce();
+      return false;
+    }
+    if (this.syncingSettingsPromise) {
+      return this.syncingSettingsPromise;
+    }
+
+    this.syncingSettingsPromise = this.performSyncSettingsOnce().finally(() => {
+      this.syncingSettingsPromise = null;
+    });
+    return this.syncingSettingsPromise;
+  }
+
+  private async flushPendingSettingsPatch(): Promise<void> {
+    if (!this.transport) {
+      return;
+    }
+    if (this.settingsPushPromise) {
+      return this.settingsPushPromise;
+    }
+
+    this.settingsPushPromise = (async () => {
+      while (this.queuedSettingsPatch && this.transport) {
+        const patch = this.queuedSettingsPatch;
+        const epochAtStart = this.localSettingsEpoch;
+        try {
+          await this.transport.updateAdminSettingsPatch(patch);
+          if (this.localSettingsEpoch === epochAtStart) {
+            this.queuedSettingsPatch = null;
+          }
+        } catch (err) {
+          this.logger.warn('supabase', 'Failed to push admin_settings patch to Supabase', {
+            error: formatSyncError(err),
+            activeSkin: patch.activeSkin,
+            activeTierId: patch.activeTierId,
+          });
+          break;
+        }
+      }
+    })().finally(() => {
+      this.settingsPushPromise = null;
+    });
+
+    return this.settingsPushPromise;
+  }
+
+  private async performSyncSettingsOnce(): Promise<boolean> {
+    if (!this.transport) {
+      return false;
+    }
+
+    const hadPendingPatchBeforeSync =
+      this.settingsPushPromise !== null || this.queuedSettingsPatch !== null;
+
+    if (this.queuedSettingsPatch && !this.settingsPushPromise) {
+      await this.flushPendingSettingsPatch();
+    }
+
+    const epochBeforeFetch = this.localSettingsEpoch;
+    let remote: AdminSettings | null;
+    try {
+      remote = await this.transport.fetchAdminSettings();
+    } catch (err) {
+      this.logger.warn('supabase', 'Failed to fetch admin_settings from Supabase', {
+        error: formatSyncError(err),
+      });
+      return false;
+    }
+
+    if (!remote) {
+      return false;
+    }
+
+    const current = this.engine.getSettings();
+    const protectLocalLiveControls =
+      hadPendingPatchBeforeSync ||
+      this.settingsPushPromise !== null ||
+      this.queuedSettingsPatch !== null ||
+      this.localSettingsEpoch !== epochBeforeFetch;
+
+    const effectiveNext: AdminSettings = protectLocalLiveControls
+      ? {
+          ...remote,
+          activeSkin: current.activeSkin,
+          activeTierId: current.activeTierId,
+        }
+      : remote;
+
+    if (areAdminSettingsEqual(current, effectiveNext)) {
+      return false;
+    }
+
+    this.engine.updateSettings(effectiveNext);
+    return !areAdminSettingsEqual(current, this.engine.getSettings());
   }
 
   private logDryRunOnce(): void {
