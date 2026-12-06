@@ -3,7 +3,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
 import {
+  calculatePeriodIrdSummary,
+  type GiftEvent,
+  type WinnerPayout,
+} from '@vaultdrop/shared';
+import {
   classifyGstSeverity,
+  filterRealizedPayoutsForCsv,
+  resolveActiveVaultSummaryEndIso,
   resolveCustomDateRange,
   resolvePeriodRange,
 } from '../accountingView.js';
@@ -179,5 +186,171 @@ describe('.github/workflows/deploy-admin.yml security & structure', () => {
     expect(yaml).toContain('id-token: write');
     expect(yaml).toContain('node-version');
     expect(yaml).toContain('22');
+  });
+});
+
+function makeTestPayout(overrides: Partial<WinnerPayout> = {}): WinnerPayout {
+  return {
+    id: 'p-1',
+    vaultRunId: 'run-1',
+    role: 'mvp',
+    winnerHandle: '@KiwiRaider',
+    winnerTiktokId: 'u-1',
+    prizeGiftName: 'Galaxy',
+    prizeCoins: 1000,
+    status: 'pending',
+    estSwapUsd: 10.64,
+    estSwapNzd: 19.79,
+    actualSwapUsd: null,
+    actualSwapNzd: null,
+    proofNote: null,
+    createdAt: '2026-12-06T12:10:00.000Z',
+    giftedAt: null,
+    verifiedAt: null,
+    updatedBy: null,
+    ...overrides,
+  };
+}
+
+describe('resolveActiveVaultSummaryEndIso', () => {
+  it('extends beyond finalizedAt/archivedAt to include payouts gifted after vault finalization', () => {
+    const finalizedAt = '2026-12-06T12:10:00.000Z';
+    const giftedAfterFinalize = '2026-12-06T12:25:00.000Z';
+    const nowIso = '2026-12-06T12:30:00.000Z';
+
+    const payouts: WinnerPayout[] = [
+      makeTestPayout({
+        id: 'p-post-finalize',
+        status: 'gifted',
+        actualSwapUsd: 10.64,
+        actualSwapNzd: 19.79,
+        giftedAt: giftedAfterFinalize,
+      }),
+      makeTestPayout({
+        id: 'p-void-later',
+        status: 'void',
+        giftedAt: '2026-12-06T12:40:00.000Z',
+      }),
+    ];
+
+    const endIso = resolveActiveVaultSummaryEndIso({
+      nowIso,
+      finalizedAt,
+      archivedAt: null,
+      payouts,
+    });
+    expect(endIso).toBe(nowIso);
+
+    // Also protects against minor clock skew if giftedAt is ahead of browser nowIso
+    const skewedEndIso = resolveActiveVaultSummaryEndIso({
+      nowIso: '2026-12-06T12:20:00.000Z',
+      finalizedAt,
+      archivedAt: null,
+      payouts,
+    });
+    expect(skewedEndIso).toBe(giftedAfterFinalize);
+
+    // Verify calculatePeriodIrdSummary counts the post-finalization payout
+    const gifts: GiftEvent[] = [
+      {
+        id: 'g-1',
+        idempotencyKey: 'k-1',
+        vaultRunId: 'run-1',
+        tiktokUserId: 'u-1',
+        handle: '@KiwiRaider',
+        giftId: 6200,
+        giftName: 'Galaxy',
+        deltaCount: 1,
+        unitCoins: 2600,
+        totalCoins: 2600,
+        phase: 'active',
+        isSimulated: false,
+        source: 'tiktok_connector',
+        fxNzdPerUsdSnapshot: 1.86,
+        occurredAt: '2026-12-06T12:05:00.000Z',
+      },
+    ];
+
+    const summary = calculatePeriodIrdSummary({
+      gifts,
+      payouts,
+      startIso: '2026-12-06T12:00:00.000Z',
+      endIso,
+      marginalTaxRate: 0.33,
+      accLevyRate: 0.016,
+      referenceNowIso: nowIso,
+    });
+
+    expect(summary.realizedPrizeExpenseNzd).toBeCloseTo(19.79, 2);
+    expect(summary.payoutCount).toBe(1);
+    expect(summary.preTaxNetNzd).toBeCloseTo(24.18 - 19.79, 2);
+  });
+});
+
+describe('filterRealizedPayoutsForCsv', () => {
+  const pendingNoGift = makeTestPayout({
+    id: 'p-pending',
+    status: 'pending',
+    giftedAt: null,
+  });
+  const pendingWithBlankGift = makeTestPayout({
+    id: 'p-pending-blank',
+    status: 'pending',
+    giftedAt: '',
+  });
+  const giftedAfterFinalize = makeTestPayout({
+    id: 'p-gifted',
+    status: 'gifted',
+    giftedAt: '2026-12-06T12:25:00.000Z',
+  });
+  const verifiedPayout = makeTestPayout({
+    id: 'p-verified',
+    status: 'verified',
+    giftedAt: '2026-12-06T12:26:00.000Z',
+    verifiedAt: '2026-12-06T12:28:00.000Z',
+  });
+  const voidPayout = makeTestPayout({
+    id: 'p-void',
+    status: 'void',
+    giftedAt: '2026-12-06T12:20:00.000Z',
+  });
+  const outOfRangePayout = makeTestPayout({
+    id: 'p-old',
+    status: 'gifted',
+    giftedAt: '2026-12-01T00:00:00.000Z',
+  });
+
+  it('excludes un-gifted pending and void payouts in active_vault preset while keeping gifted/verified payouts', () => {
+    const result = filterRealizedPayoutsForCsv({
+      preset: 'active_vault',
+      payouts: [
+        pendingNoGift,
+        pendingWithBlankGift,
+        giftedAfterFinalize,
+        verifiedPayout,
+        voidPayout,
+      ],
+      startIso: '2026-12-06T12:00:00.000Z',
+      endIso: '2026-12-06T12:30:00.000Z',
+    });
+
+    expect(result.map((p) => p.id)).toEqual(['p-gifted', 'p-verified']);
+  });
+
+  it('filters date-range presets strictly by giftedAt within [startIso, endIso] and excludes pending/void', () => {
+    const result = filterRealizedPayoutsForCsv({
+      preset: 'today',
+      payouts: [
+        pendingNoGift,
+        giftedAfterFinalize,
+        verifiedPayout,
+        voidPayout,
+        outOfRangePayout,
+      ],
+      startIso: '2026-12-06T11:00:00.000Z',
+      endIso: '2026-12-07T10:59:59.999Z',
+    });
+
+    expect(result.map((p) => p.id)).toEqual(['p-gifted', 'p-verified']);
   });
 });

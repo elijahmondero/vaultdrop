@@ -1,4 +1,4 @@
-import { getNzTaxYearBounds } from '@vaultdrop/shared';
+import { getNzTaxYearBounds, type WinnerPayout } from '@vaultdrop/shared';
 
 export type GstSeverity = 'normal' | 'warn' | 'critical';
 
@@ -235,4 +235,62 @@ export function dateInputToNzIso(
           999,
         );
   return new Date(ms).toISOString();
+}
+
+/**
+ * Resolve the effective summary end ISO for the `active_vault` preset so payouts
+ * marked `gifted` after `finalizedAt` / `archivedAt` are never excluded from
+ * realized prize expenses or net cash reserve KPIs.
+ */
+export function resolveActiveVaultSummaryEndIso(input: {
+  nowIso: string;
+  payouts: ReadonlyArray<Pick<WinnerPayout, 'status' | 'giftedAt'>>;
+  finalizedAt?: string | null;
+  archivedAt?: string | null;
+}): string {
+  const nowMs = Date.parse(input.nowIso);
+  let maxMs = Number.isNaN(nowMs) ? Date.now() : nowMs;
+
+  const consider = (iso: string | null | undefined): void => {
+    if (!iso) return;
+    const ms = Date.parse(iso);
+    if (!Number.isNaN(ms) && ms > maxMs) {
+      maxMs = ms;
+    }
+  };
+
+  consider(input.finalizedAt);
+  consider(input.archivedAt);
+  for (const payout of input.payouts) {
+    if (payout.status === 'void') continue;
+    consider(payout.giftedAt);
+  }
+
+  return new Date(maxMs).toISOString();
+}
+
+/**
+ * Filter realized non-void, gifted payouts for the Winner & Network Expense Proof CSV
+ * so un-gifted `pending` and `void` payouts are never exported as realized expenses.
+ */
+export function filterRealizedPayoutsForCsv(input: {
+  preset: PeriodPreset;
+  payouts: WinnerPayout[];
+  startIso: string;
+  endIso: string;
+}): WinnerPayout[] {
+  if (input.preset === 'active_vault') {
+    return input.payouts.filter((p) => {
+      if (p.status === 'void' || !p.giftedAt) return false;
+      return !Number.isNaN(Date.parse(p.giftedAt));
+    });
+  }
+
+  const startMs = Date.parse(input.startIso);
+  const endMs = Date.parse(input.endIso);
+  return input.payouts.filter((p) => {
+    if (p.status === 'void' || !p.giftedAt) return false;
+    const giftedMs = Date.parse(p.giftedAt);
+    return !Number.isNaN(giftedMs) && giftedMs >= startMs && giftedMs <= endMs;
+  });
 }

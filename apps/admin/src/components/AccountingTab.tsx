@@ -19,8 +19,10 @@ import {
 } from '@vaultdrop/shared';
 import {
   classifyGstSeverity,
+  filterRealizedPayoutsForCsv,
   getNzTodayDateString,
   getRolling12mStartIso,
+  resolveActiveVaultSummaryEndIso,
   resolveCustomDateRange,
   resolvePeriodRange,
   type PeriodPreset,
@@ -176,10 +178,7 @@ export function AccountingTab({
       }
       return {
         startIso: activeRunStartedAt,
-        endIso:
-          activeRunFinalizedAt ??
-          activeRunArchivedAt ??
-          activeVaultSnapNowIso,
+        endIso: activeVaultSnapNowIso,
         label: `Active Vault (${activeRunCode ?? activeRunId.slice(0, 8)})`,
       };
     }
@@ -191,8 +190,6 @@ export function AccountingTab({
     preset,
     activeRunId,
     activeRunStartedAt,
-    activeRunFinalizedAt,
-    activeRunArchivedAt,
     activeRunCode,
     activeVaultSnapNowIso,
     customStartDate,
@@ -210,12 +207,7 @@ export function AccountingTab({
       try {
         const nowIso = new Date().toISOString();
         const effectiveEndIso =
-          preset === 'active_vault' &&
-          activeRunId &&
-          !activeRunFinalizedAt &&
-          !activeRunArchivedAt
-            ? nowIso
-            : resolvedRange.endIso;
+          preset === 'active_vault' ? nowIso : resolvedRange.endIso;
         const effectiveStartIso =
           preset === 'active_vault' && !activeRunId
             ? nowIso
@@ -269,14 +261,7 @@ export function AccountingTab({
         setRefreshing(false);
       }
     },
-    [
-      preset,
-      activeRunId,
-      activeRunFinalizedAt,
-      activeRunArchivedAt,
-      resolvedRange.startIso,
-      resolvedRange.endIso,
-    ],
+    [preset, activeRunId, resolvedRange.startIso, resolvedRange.endIso],
   );
 
   useEffect(() => {
@@ -347,13 +332,32 @@ export function AccountingTab({
     effectiveSettings,
   ]);
 
+  const summaryEndIso = useMemo(() => {
+    if (preset !== 'active_vault') {
+      return resolvedRange.endIso;
+    }
+    return resolveActiveVaultSummaryEndIso({
+      nowIso: activeVaultSnapNowIso,
+      payouts: scopedPayouts,
+      finalizedAt: activeRunFinalizedAt,
+      archivedAt: activeRunArchivedAt,
+    });
+  }, [
+    preset,
+    resolvedRange.endIso,
+    activeVaultSnapNowIso,
+    scopedPayouts,
+    activeRunFinalizedAt,
+    activeRunArchivedAt,
+  ]);
+
   const summary = useMemo(
     () =>
       calculatePeriodIrdSummary({
         gifts: scopedGiftsInPeriod,
         payouts: scopedPayouts,
         startIso: resolvedRange.startIso,
-        endIso: resolvedRange.endIso,
+        endIso: summaryEndIso,
         marginalTaxRate: effectiveSettings.nzMarginalTaxRate,
         accLevyRate: effectiveSettings.nzAccLevyRate,
         allGiftsForGst: rolling12mGifts,
@@ -362,7 +366,7 @@ export function AccountingTab({
       scopedGiftsInPeriod,
       scopedPayouts,
       resolvedRange.startIso,
-      resolvedRange.endIso,
+      summaryEndIso,
       effectiveSettings.nzMarginalTaxRate,
       effectiveSettings.nzAccLevyRate,
       rolling12mGifts,
@@ -371,7 +375,7 @@ export function AccountingTab({
 
   const pendingPayoutStats = useMemo(() => {
     const startMs = Date.parse(resolvedRange.startIso);
-    const endMs = Date.parse(resolvedRange.endIso);
+    const endMs = Date.parse(summaryEndIso);
     const pending = scopedPayouts.filter((p) => {
       if (p.status !== 'pending') return false;
       if (preset === 'active_vault') return true;
@@ -382,20 +386,18 @@ export function AccountingTab({
       pending.reduce((sum, p) => sum + p.estSwapNzd, 0),
     );
     return { count: pending.length, totalNzd };
-  }, [scopedPayouts, resolvedRange.startIso, resolvedRange.endIso, preset]);
+  }, [scopedPayouts, resolvedRange.startIso, summaryEndIso, preset]);
 
-  const realizedPayoutsForCsv = useMemo(() => {
-    if (preset === 'active_vault') {
-      return scopedPayouts.filter((p) => p.status !== 'void');
-    }
-    const startMs = Date.parse(resolvedRange.startIso);
-    const endMs = Date.parse(resolvedRange.endIso);
-    return scopedPayouts.filter((p) => {
-      if (p.status === 'void' || !p.giftedAt) return false;
-      const giftedMs = Date.parse(p.giftedAt);
-      return !Number.isNaN(giftedMs) && giftedMs >= startMs && giftedMs <= endMs;
-    });
-  }, [preset, scopedPayouts, resolvedRange.startIso, resolvedRange.endIso]);
+  const realizedPayoutsForCsv = useMemo(
+    () =>
+      filterRealizedPayoutsForCsv({
+        preset,
+        payouts: scopedPayouts,
+        startIso: resolvedRange.startIso,
+        endIso: summaryEndIso,
+      }),
+    [preset, scopedPayouts, resolvedRange.startIso, summaryEndIso],
+  );
 
   const sortedTiers = useMemo(() => {
     const base = tiers.length > 0 ? tiers : Object.values(DEFAULT_TIERS);
