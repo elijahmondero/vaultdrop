@@ -1,0 +1,20 @@
+{
+  "name": "vaultdrop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "test": "vitest run",
+    "build": "npm run build --workspaces --if-present",
+    "dev:engine": "npm run dev --workspace=apps/engine",
+    "start": "npm run start --workspace=apps/engine"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2",
+    "vitest": "^3.0.5"
+  }
+}
