@@ -1,7 +1,9 @@
 import { CREATOR_USD_PER_COIN, NZ_GST_THRESHOLD_NZD } from './constants.js';
 import type {
   AdminSettings,
+  ExpenseCurrency,
   GiftEvent,
+  OperatingExpense,
   PeriodIrdSummary,
   TierProjection,
   VaultEconomics,
@@ -25,6 +27,33 @@ const nzDateTimeFormatter = new Intl.DateTimeFormat('en-NZ', {
 /** Round a monetary figure to 2 decimal places (cents). */
 export function round2(value: number): number {
   return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
+/**
+ * Compute gross NZD and business-use deductible NZD for an operating expense.
+ * For `NZD` expenses, `fxNzdPerUsd` is normalized to `1`.
+ */
+export function computeOperatingExpenseAmounts(input: {
+  currency: ExpenseCurrency;
+  originalAmount: number;
+  fxNzdPerUsd: number;
+  businessUsePct: number;
+}): { fxNzdPerUsd: number; amountNzd: number; deductibleNzd: number } {
+  const effectiveFx = input.currency === 'USD' ? input.fxNzdPerUsd : 1;
+  const rawAmountNzd = input.originalAmount * effectiveFx;
+  const amountNzd = round2(rawAmountNzd);
+  const clampedPct = Math.min(100, Math.max(0, input.businessUsePct));
+  const deductibleNzd = round2(amountNzd * (clampedPct / 100));
+  return {
+    fxNzdPerUsd: effectiveFx,
+    amountNzd,
+    deductibleNzd,
+  };
+}
+
+function getNzDateStringFromMs(ms: number): string {
+  const { year, month, day } = getNzWallParts(new Date(ms));
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 }
 
 function getNzWallParts(date: Date): {
@@ -192,6 +221,7 @@ export function getNzTaxYearBounds(referenceDate: Date): {
 export function calculatePeriodIrdSummary(input: {
   gifts: GiftEvent[];
   payouts: WinnerPayout[];
+  operatingExpenses?: OperatingExpense[];
   startIso: string;
   endIso: string;
   marginalTaxRate: number;
@@ -201,6 +231,8 @@ export function calculatePeriodIrdSummary(input: {
 }): PeriodIrdSummary {
   const startMs = Date.parse(input.startIso);
   const endMs = Date.parse(input.endIso);
+  const startNzDate = Number.isNaN(startMs) ? '' : getNzDateStringFromMs(startMs);
+  const endNzDate = Number.isNaN(endMs) ? '' : getNzDateStringFromMs(endMs);
 
   let coinsInMain = 0;
   let coinsInOt = 0;
@@ -240,12 +272,30 @@ export function calculatePeriodIrdSummary(input: {
     rawExpenseNzd += payout.actualSwapNzd ?? payout.estSwapNzd;
   }
 
+  let rawOperatingExpenseNzd = 0;
+  let operatingExpenseCount = 0;
+  for (const expense of input.operatingExpenses ?? []) {
+    if (
+      !expense.incurredOn ||
+      (startNzDate && expense.incurredOn < startNzDate) ||
+      (endNzDate && expense.incurredOn > endNzDate)
+    ) {
+      continue;
+    }
+    operatingExpenseCount += 1;
+    rawOperatingExpenseNzd += expense.deductibleNzd;
+  }
+
   const totalCoinsIn = coinsInMain + coinsInOt;
   const grossUsd = round2(rawGrossUsd);
   const grossNzd = round2(rawGrossNzd);
   const realizedPrizeExpenseUsd = round2(rawExpenseUsd);
   const realizedPrizeExpenseNzd = round2(rawExpenseNzd);
-  const preTaxNetNzd = round2(grossNzd - realizedPrizeExpenseNzd);
+  const operatingExpenseNzd = round2(rawOperatingExpenseNzd);
+  const totalDeductibleExpensesNzd = round2(
+    realizedPrizeExpenseNzd + operatingExpenseNzd,
+  );
+  const preTaxNetNzd = round2(grossNzd - totalDeductibleExpensesNzd);
 
   const combinedTaxRate = Math.max(0, input.marginalTaxRate + input.accLevyRate);
   const taxReserveNzd = round2(Math.max(0, preTaxNetNzd) * combinedTaxRate);
@@ -288,6 +338,9 @@ export function calculatePeriodIrdSummary(input: {
     grossNzd,
     realizedPrizeExpenseUsd,
     realizedPrizeExpenseNzd,
+    operatingExpenseNzd,
+    operatingExpenseCount,
+    totalDeductibleExpensesNzd,
     preTaxNetNzd,
     taxReserveNzd,
     afterTaxProfitNzd,

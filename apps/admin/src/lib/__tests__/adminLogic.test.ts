@@ -8,6 +8,7 @@ import {
   buildVerifyBroadcastPayload,
   validateVoidReason,
   validateNetworkBonusInput,
+  validateOperatingExpenseInput,
   computeEstimatedSwapCost,
   formatUptime,
 } from '../adminLogic.js';
@@ -17,11 +18,13 @@ import {
   fromSupabaseEngineAlert,
   fromSupabaseEngineHeartbeat,
   fromSupabaseGiftEvent,
+  fromSupabaseOperatingExpense,
   fromSupabaseVaultRun,
   fromSupabaseVaultTier,
   fromSupabaseWinnerPayout,
   isSupabaseConfigured,
   toSupabaseAdminSettings,
+  toSupabaseOperatingExpense,
   toSupabaseVaultRun,
   toSupabaseVaultTier,
   toSupabaseWinnerPayout,
@@ -434,6 +437,75 @@ describe('supabase snake_case <-> camelCase mappers', () => {
     });
     expect(alert.severity).toBe('warn');
     expect(alert.acknowledged).toBe(false);
+
+    const expenseRow = {
+      id: '66666666-6666-4666-8666-666666666666',
+      incurred_on: '2026-12-07',
+      category: 'ai_api',
+      vendor: 'Google Cloud / Gemini API',
+      description: 'Zeek monthly TTS & Flash usage',
+      currency: 'USD',
+      original_amount: '15.00',
+      fx_nzd_per_usd: '1.8600',
+      amount_nzd: '27.90',
+      business_use_pct: '100.00',
+      deductible_nzd: '27.90',
+      gst_included: false,
+      invoice_ref: 'GCP-2026-12',
+      notes: 'Paid via NZ debit',
+      created_by: null,
+      created_at: '2026-12-07T02:00:00.000Z',
+    };
+    const expense = fromSupabaseOperatingExpense(expenseRow);
+    expect(expense.vendor).toBe('Google Cloud / Gemini API');
+    expect(expense.deductibleNzd).toBe(27.9);
+    expect(toSupabaseOperatingExpense(expense)).toMatchObject({
+      id: expense.id,
+      incurred_on: '2026-12-07',
+      category: 'ai_api',
+      deductible_nzd: 27.9,
+      invoice_ref: 'GCP-2026-12',
+    });
+
+    expect(
+      validateOperatingExpenseInput({
+        incurredOn: '2026-12-07',
+        category: 'ai_api',
+        vendor: 'Google Cloud',
+        description: 'Gemini API',
+        currency: 'USD',
+        originalAmount: 10,
+        fxNzdPerUsd: 1.86,
+        businessUsePct: 100,
+      }),
+    ).toEqual({ ok: true });
+
+    expect(
+      validateOperatingExpenseInput({
+        incurredOn: 'invalid',
+        category: 'ai_api',
+        vendor: 'Google Cloud',
+        description: 'Gemini API',
+        currency: 'USD',
+        originalAmount: 10,
+        fxNzdPerUsd: 1.86,
+        businessUsePct: 100,
+      }),
+    ).toMatchObject({ ok: false });
+
+    expect(
+      validateOperatingExpenseInput({
+        incurredOn: '2026-12-07',
+        category: 'ai_api',
+        vendor: 'Google Cloud',
+        description: 'Gemini API',
+        currency: 'NZD',
+        originalAmount: 10,
+        fxNzdPerUsd: 1,
+        businessUsePct: 150,
+      }),
+    ).toMatchObject({ ok: false });
+
     expect(typeof isSupabaseConfigured).toBe('boolean');
   });
 });

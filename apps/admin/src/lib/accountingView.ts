@@ -127,6 +127,15 @@ export function getNzTodayDateString(now: Date = new Date()): string {
 }
 
 /**
+ * Convert an ISO timestamp string to its `Pacific/Auckland` calendar date (`YYYY-MM-DD`).
+ */
+export function isoToNzDateString(iso: string): string | undefined {
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return undefined;
+  return getNzTodayDateString(new Date(ms));
+}
+
+/**
  * Compute the rolling 12-month start ISO timestamp matching `calculatePeriodIrdSummary`.
  */
 export function getRolling12mStartIso(now: Date = new Date()): string {

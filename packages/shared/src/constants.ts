@@ -1,4 +1,18 @@
-import type { AdminSettings, ExchangeYieldMode, VaultTier } from './types.js';
+import type {
+  AdminSettings,
+  ExchangeYieldMode,
+  ExpenseCategory,
+  VaultTier,
+} from './types.js';
+
+export const EXPENSE_CATEGORY_LABELS: Readonly<Record<ExpenseCategory, string>> = {
+  ai_api: 'Cloud & API Bills',
+  software_saas: 'Software & Subscriptions',
+  hardware_gear: 'Gear & Equipment',
+  internet_power: 'Internet & Power (Home Office)',
+  music_assets: 'Art, Music & Assets',
+  other: 'Other Business Expense',
+};
 
 export const CREATOR_USD_PER_COIN = 0.005;
 

@@ -1,25 +1,29 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
-import type {
-  AdapterMode,
-  AdminCommand,
-  AdminCommandType,
-  AdminSettings,
-  DamageMode,
-  EngineAlert,
-  EngineHeartbeat,
-  ExchangeYieldMode,
-  GiftEvent,
-  HeartbeatTikTokStatus,
-  PayoutRole,
-  PayoutStatus,
-  RunMode,
-  SkinKey,
-  VaultPhase,
-  VaultRun,
-  VaultTier,
-  WinnerPayout,
+import {
+  computeOperatingExpenseAmounts,
+  type AdapterMode,
+  type AdminCommand,
+  type AdminCommandType,
+  type AdminSettings,
+  type DamageMode,
+  type EngineAlert,
+  type EngineHeartbeat,
+  type ExchangeYieldMode,
+  type ExpenseCategory,
+  type ExpenseCurrency,
+  type GiftEvent,
+  type HeartbeatTikTokStatus,
+  type OperatingExpense,
+  type PayoutRole,
+  type PayoutStatus,
+  type RunMode,
+  type SkinKey,
+  type VaultPhase,
+  type VaultRun,
+  type VaultTier,
+  type WinnerPayout,
 } from '@vaultdrop/shared';
-import { validateVoidReason } from './adminLogic';
+import { validateOperatingExpenseInput, validateVoidReason } from './adminLogic';
 
 const env = (import.meta.env ?? {}) as Record<string, string | undefined>;
 const supabaseUrl = env.VITE_SUPABASE_URL?.trim() ?? '';
@@ -376,6 +380,58 @@ export function fromSupabaseEngineAlert(row: Record<string, unknown>): EngineAle
   };
 }
 
+/**
+ * Map a `public.operating_expenses` snake_case row to camelCase `OperatingExpense`.
+ */
+export function fromSupabaseOperatingExpense(
+  row: Record<string, unknown>,
+): OperatingExpense {
+  return {
+    id: String(row.id),
+    incurredOn: String(row.incurred_on),
+    category: String(row.category) as ExpenseCategory,
+    vendor: String(row.vendor),
+    description: String(row.description),
+    currency: (String(row.currency) === 'USD' ? 'USD' : 'NZD') as ExpenseCurrency,
+    originalAmount: Number(row.original_amount),
+    fxNzdPerUsd: Number(row.fx_nzd_per_usd ?? 1),
+    amountNzd: Number(row.amount_nzd),
+    businessUsePct: Number(row.business_use_pct ?? 100),
+    deductibleNzd: Number(row.deductible_nzd),
+    gstIncluded: Boolean(row.gst_included),
+    invoiceRef: asNullableString(row.invoice_ref),
+    notes: asNullableString(row.notes),
+    createdBy: asNullableString(row.created_by),
+    createdAt: String(row.created_at),
+  };
+}
+
+/**
+ * Map a camelCase `OperatingExpense` to `public.operating_expenses` snake_case columns.
+ */
+export function toSupabaseOperatingExpense(
+  expense: OperatingExpense,
+): Record<string, unknown> {
+  return {
+    id: expense.id,
+    incurred_on: expense.incurredOn,
+    category: expense.category,
+    vendor: expense.vendor,
+    description: expense.description,
+    currency: expense.currency,
+    original_amount: expense.originalAmount,
+    fx_nzd_per_usd: expense.fxNzdPerUsd,
+    amount_nzd: expense.amountNzd,
+    business_use_pct: expense.businessUsePct,
+    deductible_nzd: expense.deductibleNzd,
+    gst_included: expense.gstIncluded,
+    invoice_ref: expense.invoiceRef ?? null,
+    notes: expense.notes ?? null,
+    created_by: expense.createdBy ?? null,
+    created_at: expense.createdAt,
+  };
+}
+
 export interface LiveOpsState {
   heartbeat: EngineHeartbeat | null;
   alerts: EngineAlert[];
@@ -720,15 +776,18 @@ export async function fetchAccountingData(params: {
   startIso: string;
   endIso: string;
   rolling12mStartIso: string;
+  expenseStartDateNz?: string;
+  expenseEndDateNz?: string;
 }): Promise<{
   giftsInPeriod: GiftEvent[];
   rolling12mGifts: GiftEvent[];
   payouts: WinnerPayout[];
   runs: VaultRun[];
+  operatingExpenses: OperatingExpense[];
 }> {
   const client = getSupabaseClient();
 
-  const [periodGiftRows, rollingGiftRows, payoutRows, runRows] =
+  const [periodGiftRows, rollingGiftRows, payoutRows, runRows, expenseRows] =
     await Promise.all([
       fetchAllPages('Period gift events fetch', (from, to) =>
         client
@@ -770,6 +829,22 @@ export async function fetchAccountingData(params: {
           .order('id', { ascending: true })
           .range(from, to),
       ),
+      fetchAllPages('Operating expenses fetch', (from, to) => {
+        let q = client
+          .from('operating_expenses')
+          .select('*')
+          .order('incurred_on', { ascending: false })
+          .order('created_at', { ascending: false })
+          .order('id', { ascending: false })
+          .range(from, to);
+        if (params.expenseStartDateNz) {
+          q = q.gte('incurred_on', params.expenseStartDateNz);
+        }
+        if (params.expenseEndDateNz) {
+          q = q.lte('incurred_on', params.expenseEndDateNz);
+        }
+        return q;
+      }),
     ]);
 
   const payouts: WinnerPayout[] = [];
@@ -786,7 +861,80 @@ export async function fetchAccountingData(params: {
     rolling12mGifts: rollingGiftRows.map(fromSupabaseGiftEvent),
     payouts,
     runs: runRows.map(fromSupabaseVaultRun),
+    operatingExpenses: expenseRows.map(fromSupabaseOperatingExpense),
   };
+}
+
+/**
+ * Record a deductible business operating expense in `public.operating_expenses`.
+ */
+export async function createOperatingExpense(input: {
+  incurredOn: string;
+  category: ExpenseCategory;
+  vendor: string;
+  description: string;
+  currency: ExpenseCurrency;
+  originalAmount: number;
+  fxNzdPerUsd: number;
+  businessUsePct: number;
+  gstIncluded: boolean;
+  invoiceRef?: string | null;
+  notes?: string | null;
+}): Promise<OperatingExpense> {
+  const validation = validateOperatingExpenseInput(input);
+  if (!validation.ok) {
+    throw new Error(validation.error);
+  }
+
+  const client = getSupabaseClient();
+  const createdBy = await resolveCurrentUserId();
+  const computed = computeOperatingExpenseAmounts({
+    currency: input.currency,
+    originalAmount: input.originalAmount,
+    fxNzdPerUsd: input.fxNzdPerUsd,
+    businessUsePct: input.businessUsePct,
+  });
+
+  const { data, error } = await client
+    .from('operating_expenses')
+    .insert({
+      incurred_on: input.incurredOn.trim(),
+      category: input.category,
+      vendor: input.vendor.trim(),
+      description: input.description.trim(),
+      currency: input.currency,
+      original_amount: input.originalAmount,
+      fx_nzd_per_usd: computed.fxNzdPerUsd,
+      amount_nzd: computed.amountNzd,
+      business_use_pct: input.businessUsePct,
+      deductible_nzd: computed.deductibleNzd,
+      gst_included: input.gstIncluded,
+      invoice_ref: input.invoiceRef?.trim() || null,
+      notes: input.notes?.trim() || null,
+      created_by: createdBy,
+    })
+    .select('*')
+    .single();
+
+  if (error) {
+    throw new Error(`Failed to save operating expense: ${error.message}`);
+  }
+  return fromSupabaseOperatingExpense(data as Record<string, unknown>);
+}
+
+/**
+ * Delete a recorded operating expense row by ID.
+ */
+export async function deleteOperatingExpense(expenseId: string): Promise<void> {
+  const client = getSupabaseClient();
+  const { error } = await client
+    .from('operating_expenses')
+    .delete()
+    .eq('id', expenseId);
+
+  if (error) {
+    throw new Error(`Failed to delete operating expense: ${error.message}`);
+  }
 }
 
 /**

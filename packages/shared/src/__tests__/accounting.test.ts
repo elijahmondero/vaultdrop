@@ -7,6 +7,7 @@ import {
   EXCHANGE_YIELD_RATES,
   calculateVaultEconomics,
   calculateTierProjection,
+  computeOperatingExpenseAmounts,
   getNzTaxYearBounds,
   calculatePeriodIrdSummary,
 } from '../index.js';
@@ -280,5 +281,101 @@ describe('getNzTaxYearBounds & calculatePeriodIrdSummary', () => {
     expect(summary.taxReserveNzd).toBe(0);
     expect(summary.rolling12mTurnoverNzd).toBeCloseTo(100.0, 2);
     expect(summary.gstThresholdPct).toBeCloseTo((100 / 60000) * 100, 4);
+  });
+
+  it('computes operating expense USD->NZD + business-use % and deducts in-window expenses from pre-tax profit without lowering GST gross turnover', () => {
+    const usdBill = computeOperatingExpenseAmounts({
+      currency: 'USD',
+      originalAmount: 10,
+      fxNzdPerUsd: 1.86,
+      businessUsePct: 100,
+    });
+    expect(usdBill).toEqual({
+      fxNzdPerUsd: 1.86,
+      amountNzd: 18.6,
+      deductibleNzd: 18.6,
+    });
+
+    const partialNzdBill = computeOperatingExpenseAmounts({
+      currency: 'NZD',
+      originalAmount: 100,
+      fxNzdPerUsd: 1.86, // normalized to 1 for NZD
+      businessUsePct: 25,
+    });
+    expect(partialNzdBill).toEqual({
+      fxNzdPerUsd: 1,
+      amountNzd: 100,
+      deductibleNzd: 25,
+    });
+
+    const summary = calculatePeriodIrdSummary({
+      startIso: '2026-03-31T11:00:00.000Z', // 2026-04-01 NZDT
+      endIso: '2027-03-31T10:59:59.999Z', // 2027-03-31 NZDT
+      marginalTaxRate: 0.33,
+      accLevyRate: 0.016,
+      referenceNowIso: '2026-12-06T12:00:00.000Z',
+      gifts: [
+        {
+          id: 'g1',
+          idempotencyKey: 'k1',
+          vaultRunId: 'r1',
+          tiktokUserId: 'u1',
+          handle: '@Kiwi',
+          giftId: 1,
+          giftName: 'Interstellar',
+          deltaCount: 1,
+          unitCoins: 10000,
+          totalCoins: 10000,
+          phase: 'active',
+          isSimulated: false,
+          source: 'tiktok_connector',
+          fxNzdPerUsdSnapshot: 2.0,
+          occurredAt: '2026-12-06T00:00:00.000Z',
+        },
+      ],
+      payouts: [],
+      operatingExpenses: [
+        {
+          id: 'e1',
+          incurredOn: '2026-12-06',
+          category: 'ai_api',
+          vendor: 'Google Cloud / Gemini API',
+          description: 'Zeek commentary TTS',
+          currency: 'USD',
+          originalAmount: 10,
+          fxNzdPerUsd: 1.86,
+          amountNzd: 18.6,
+          businessUsePct: 100,
+          deductibleNzd: 18.6,
+          gstIncluded: false,
+          createdAt: '2026-12-06T01:00:00.000Z',
+        },
+        {
+          id: 'e-out-of-window',
+          incurredOn: '2026-03-15',
+          category: 'software_saas',
+          vendor: 'Old Vendor',
+          description: 'Prior tax year',
+          currency: 'NZD',
+          originalAmount: 50,
+          fxNzdPerUsd: 1,
+          amountNzd: 50,
+          businessUsePct: 100,
+          deductibleNzd: 50,
+          gstIncluded: true,
+          createdAt: '2026-03-15T01:00:00.000Z',
+        },
+      ],
+    });
+
+    expect(summary.grossNzd).toBeCloseTo(100, 2);
+    expect(summary.operatingExpenseNzd).toBeCloseTo(18.6, 2);
+    expect(summary.operatingExpenseCount).toBe(1);
+    expect(summary.totalDeductibleExpensesNzd).toBeCloseTo(18.6, 2);
+    expect(summary.preTaxNetNzd).toBeCloseTo(81.4, 2);
+    expect(summary.taxReserveNzd).toBeCloseTo(28.16, 2);
+    expect(summary.afterTaxProfitNzd).toBeCloseTo(53.24, 2);
+    // Rolling 12m GST turnover remains gross income
+    expect(summary.rolling12mTurnoverNzd).toBeCloseTo(100, 2);
   });
 });

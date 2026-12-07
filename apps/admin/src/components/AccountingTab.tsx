@@ -1,18 +1,24 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   buildGiftIncomeCsv,
+  buildOperatingExpenseCsv,
   buildVaultPnlCsv,
   buildWinnerExpenseCsv,
   calculatePeriodIrdSummary,
   calculateTierProjection,
+  computeOperatingExpenseAmounts,
   DEFAULT_ADMIN_SETTINGS,
   DEFAULT_TIERS,
   EXCHANGE_YIELD_RATES,
+  EXPENSE_CATEGORY_LABELS,
   NZ_GST_THRESHOLD_NZD,
   round2,
   type AdminSettings,
   type ExchangeYieldMode,
+  type ExpenseCategory,
+  type ExpenseCurrency,
   type GiftEvent,
+  type OperatingExpense,
   type VaultRun,
   type VaultTier,
   type WinnerPayout,
@@ -22,16 +28,20 @@ import {
   filterRealizedPayoutsForCsv,
   getNzTodayDateString,
   getRolling12mStartIso,
+  isoToNzDateString,
   resolveActiveVaultSummaryEndIso,
   resolveCustomDateRange,
   resolvePeriodRange,
   type PeriodPreset,
 } from '../lib/accountingView';
 import {
+  createOperatingExpense,
+  deleteOperatingExpense,
   fetchAccountingData,
   fetchVaultRunsByIds,
   updateAdminSettings,
 } from '../lib/supabase';
+import { validateOperatingExpenseInput } from '../lib/adminLogic';
 
 interface AccountingTabProps {
   activeRun: VaultRun | null;
@@ -93,6 +103,67 @@ const MODE_FILTER_PILLS: ReadonlyArray<{ id: 'all' | 'real' | 'beta'; label: str
   { id: 'beta', label: 'Beta Only' },
 ];
 
+const EXPENSE_CATEGORY_OPTIONS: ReadonlyArray<{
+  id: ExpenseCategory;
+  label: string;
+}> = [
+  { id: 'ai_api', label: EXPENSE_CATEGORY_LABELS.ai_api },
+  { id: 'software_saas', label: EXPENSE_CATEGORY_LABELS.software_saas },
+  { id: 'hardware_gear', label: EXPENSE_CATEGORY_LABELS.hardware_gear },
+  { id: 'internet_power', label: EXPENSE_CATEGORY_LABELS.internet_power },
+  { id: 'music_assets', label: EXPENSE_CATEGORY_LABELS.music_assets },
+  { id: 'other', label: EXPENSE_CATEGORY_LABELS.other },
+];
+
+interface ExpenseQuickPreset {
+  label: string;
+  category: ExpenseCategory;
+  vendor: string;
+  description: string;
+  currency: ExpenseCurrency;
+  businessUsePct: string;
+  gstIncluded: boolean;
+}
+
+const EXPENSE_QUICK_PRESETS: ReadonlyArray<ExpenseQuickPreset> = [
+  {
+    label: 'Google Cloud / Gemini API (USD)',
+    category: 'ai_api',
+    vendor: 'Google Cloud / Gemini API',
+    description: 'Zeek commentary & voice API usage',
+    currency: 'USD',
+    businessUsePct: '100',
+    gstIncluded: false,
+  },
+  {
+    label: 'Software / SaaS',
+    category: 'software_saas',
+    vendor: 'Supabase / TikFinity',
+    description: 'Streaming software subscription',
+    currency: 'NZD',
+    businessUsePct: '100',
+    gstIncluded: true,
+  },
+  {
+    label: 'Gear / Equipment',
+    category: 'hardware_gear',
+    vendor: 'PB Tech',
+    description: 'Streaming hardware / accessory (<NZ$1,000)',
+    currency: 'NZD',
+    businessUsePct: '100',
+    gstIncluded: true,
+  },
+  {
+    label: 'Internet / Power (Partial %)',
+    category: 'internet_power',
+    vendor: 'Home Fibre / Power',
+    description: 'Streaming share of monthly utility bill',
+    currency: 'NZD',
+    businessUsePct: '25',
+    gstIncluded: true,
+  },
+];
+
 export function AccountingTab({
   activeRun,
   tiers,
@@ -114,7 +185,28 @@ export function AccountingTab({
   const [rolling12mGifts, setRolling12mGifts] = useState<GiftEvent[]>([]);
   const [payouts, setPayouts] = useState<WinnerPayout[]>([]);
   const [runs, setRuns] = useState<VaultRun[]>([]);
+  const [operatingExpenses, setOperatingExpenses] = useState<OperatingExpense[]>([]);
   const [extraRunsById, setExtraRunsById] = useState<Record<string, VaultRun>>({});
+
+  // Operating expense entry form state
+  const [expDate, setExpDate] = useState(initialDate);
+  const [expCategory, setExpCategory] = useState<ExpenseCategory>('ai_api');
+  const [expVendor, setExpVendor] = useState('');
+  const [expDescription, setExpDescription] = useState('');
+  const [expCurrency, setExpCurrency] = useState<ExpenseCurrency>('USD');
+  const [expAmount, setExpAmount] = useState('');
+  const [expFx, setExpFx] = useState(String(effectiveSettings.nzdPerUsd));
+  const [expBizPct, setExpBizPct] = useState('100');
+  const [expGstIncluded, setExpGstIncluded] = useState(false);
+  const [expInvoiceRef, setExpInvoiceRef] = useState('');
+  const [expNotes, setExpNotes] = useState('');
+  const [savingExpense, setSavingExpense] = useState(false);
+  const [deletingExpenseId, setDeletingExpenseId] = useState<string | null>(null);
+  const [confirmDeleteExpenseId, setConfirmDeleteExpenseId] = useState<string | null>(null);
+  const [expenseFeedback, setExpenseFeedback] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
 
   // Settings editor state (protected against 5s polling overwrite while dirty)
   const [isDirty, setIsDirty] = useState(false);
@@ -225,10 +317,23 @@ export function AccountingTab({
         }
 
         const rolling12mStartIso = getRolling12mStartIso();
+        const taxYearBounds =
+          preset === 'active_vault' ? resolvePeriodRange('nz_tax_year') : null;
+        const expenseStartDateNz =
+          preset === 'active_vault'
+            ? isoToNzDateString(taxYearBounds!.startIso)
+            : isoToNzDateString(effectiveStartIso);
+        const expenseEndDateNz =
+          preset === 'active_vault'
+            ? isoToNzDateString(taxYearBounds!.endIso)
+            : isoToNzDateString(effectiveEndIso);
+
         const result = await fetchAccountingData({
           startIso: effectiveStartIso,
           endIso: effectiveEndIso,
           rolling12mStartIso,
+          expenseStartDateNz,
+          expenseEndDateNz,
         });
 
         const knownRunIds = new Set(result.runs.map((r) => r.id));
@@ -256,6 +361,7 @@ export function AccountingTab({
         setRolling12mGifts(result.rolling12mGifts);
         setPayouts(result.payouts);
         setRuns(result.runs);
+        setOperatingExpenses(result.operatingExpenses);
         setExtraRunsById(extraMap);
       } catch (err) {
         setDataError(
@@ -383,11 +489,19 @@ export function AccountingTab({
     activeRunArchivedAt,
   ]);
 
+  // Operating expenses apply to date periods (Today / Month / Tax Year / Custom),
+  // not to a single live vault's per-run margin.
+  const periodOperatingExpenses = useMemo(
+    () => (preset === 'active_vault' ? [] : operatingExpenses),
+    [preset, operatingExpenses],
+  );
+
   const summary = useMemo(
     () =>
       calculatePeriodIrdSummary({
         gifts: scopedGiftsInPeriod,
         payouts: scopedPayouts,
+        operatingExpenses: periodOperatingExpenses,
         startIso: resolvedRange.startIso,
         endIso: summaryEndIso,
         marginalTaxRate: effectiveSettings.nzMarginalTaxRate,
@@ -397,6 +511,7 @@ export function AccountingTab({
     [
       scopedGiftsInPeriod,
       scopedPayouts,
+      periodOperatingExpenses,
       resolvedRange.startIso,
       summaryEndIso,
       effectiveSettings.nzMarginalTaxRate,
@@ -568,6 +683,138 @@ export function AccountingTab({
     downloadCsvFile(`vaultdrop-gift-income-${fileSlug}.csv`, csv);
   };
 
+  const handleDownloadOperatingExpenses = () => {
+    const csv = buildOperatingExpenseCsv(operatingExpenses);
+    downloadCsvFile(`vaultdrop-operating-expenses-${fileSlug}.csv`, csv);
+  };
+
+  const expensePreview = useMemo(() => {
+    const amount = Number(expAmount);
+    const fx = expCurrency === 'USD' ? Number(expFx) : 1;
+    const pct = Number(expBizPct);
+    if (
+      !Number.isFinite(amount) ||
+      amount <= 0 ||
+      !Number.isFinite(fx) ||
+      fx <= 0 ||
+      !Number.isFinite(pct) ||
+      pct <= 0 ||
+      pct > 100
+    ) {
+      return null;
+    }
+    return computeOperatingExpenseAmounts({
+      currency: expCurrency,
+      originalAmount: amount,
+      fxNzdPerUsd: fx,
+      businessUsePct: pct,
+    });
+  }, [expAmount, expCurrency, expFx, expBizPct]);
+
+  const displayedOperatingExpenseTotals = useMemo(() => {
+    const grossNzd = round2(
+      operatingExpenses.reduce((sum, e) => sum + e.amountNzd, 0),
+    );
+    const deductibleNzd = round2(
+      operatingExpenses.reduce((sum, e) => sum + e.deductibleNzd, 0),
+    );
+    return { grossNzd, deductibleNzd };
+  }, [operatingExpenses]);
+
+  const applyExpensePreset = (item: ExpenseQuickPreset) => {
+    setExpCategory(item.category);
+    setExpVendor(item.vendor);
+    setExpDescription(item.description);
+    setExpCurrency(item.currency);
+    setExpFx(item.currency === 'USD' ? String(effectiveSettings.nzdPerUsd) : '1');
+    setExpBizPct(item.businessUsePct);
+    setExpGstIncluded(item.gstIncluded);
+    setExpenseFeedback(null);
+  };
+
+  const handleSaveExpense = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setExpenseFeedback(null);
+
+    const originalAmount = Number(expAmount);
+    const fxNzdPerUsd = expCurrency === 'USD' ? Number(expFx) : 1;
+    const businessUsePct = Number(expBizPct);
+
+    const check = validateOperatingExpenseInput({
+      incurredOn: expDate,
+      category: expCategory,
+      vendor: expVendor,
+      description: expDescription,
+      currency: expCurrency,
+      originalAmount,
+      fxNzdPerUsd,
+      businessUsePct,
+    });
+    if (!check.ok) {
+      setExpenseFeedback({ type: 'err', text: check.error });
+      return;
+    }
+
+    setSavingExpense(true);
+    try {
+      const created = await createOperatingExpense({
+        incurredOn: expDate,
+        category: expCategory,
+        vendor: expVendor,
+        description: expDescription,
+        currency: expCurrency,
+        originalAmount,
+        fxNzdPerUsd,
+        businessUsePct,
+        gstIncluded: expGstIncluded,
+        invoiceRef: expInvoiceRef || null,
+        notes: expNotes || null,
+      });
+      setExpAmount('');
+      setExpInvoiceRef('');
+      setExpNotes('');
+      setExpenseFeedback({
+        type: 'ok',
+        text: `Recorded ${created.vendor} (${formatNzd(created.deductibleNzd)} deductible).`,
+      });
+      await loadAccounting(true);
+    } catch (err) {
+      setExpenseFeedback({
+        type: 'err',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Failed to record operating expense.',
+      });
+    } finally {
+      setSavingExpense(false);
+    }
+  };
+
+  const handleDeleteExpense = async (expenseId: string) => {
+    setDeletingExpenseId(expenseId);
+    setExpenseFeedback(null);
+    try {
+      await deleteOperatingExpense(expenseId);
+      setConfirmDeleteExpenseId(null);
+      setExpenseFeedback({
+        type: 'ok',
+        text: 'Deleted operating expense entry.',
+      });
+      await loadAccounting(true);
+    } catch (err) {
+      setExpenseFeedback({
+        type: 'err',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Failed to delete operating expense.',
+      });
+    } finally {
+      setDeletingExpenseId(null);
+    }
+  };
+
   const combinedTaxPct =
     Math.round(
       (effectiveSettings.nzMarginalTaxRate + effectiveSettings.nzAccLevyRate) *
@@ -673,94 +920,112 @@ export function AccountingTab({
         </div>
       )}
 
-      {/* 6 IRD Accounting KPI Cards */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        <div className="rounded-xl border border-[#252a38] bg-[#13161f] p-4 space-y-1">
-          <div className="text-xs font-medium text-[#9aa3b5]">
-            Coins In (Main / OT)
+      {/* IRD Accounting KPI Cards: Income & Expenses (4) + Net & Tax (3) */}
+      <section className="space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="rounded-xl border border-[#252a38] bg-[#13161f] p-4 space-y-1">
+            <div className="text-xs font-medium text-[#9aa3b5]">
+              Coins In (Main / OT)
+            </div>
+            <div className="text-2xl font-bold text-[#f3f5f9] tabular-nums">
+              {loading ? '…' : summary.totalCoinsIn.toLocaleString('en-US')}
+            </div>
+            <div className="text-[11px] text-[#6c7589] tabular-nums">
+              Main: {summary.coinsInMain.toLocaleString('en-US')} · OT:{' '}
+              {summary.coinsInOt.toLocaleString('en-US')}
+            </div>
           </div>
-          <div className="text-2xl font-bold text-[#f3f5f9] tabular-nums">
-            {loading ? '…' : summary.totalCoinsIn.toLocaleString('en-US')}
+
+          <div className="rounded-xl border border-[#252a38] bg-[#13161f] p-4 space-y-1">
+            <div className="text-xs font-medium text-[#9aa3b5]">
+              Gross Creator Rewards (NZD)
+            </div>
+            <div className="text-2xl font-bold text-[#f3f5f9] tabular-nums">
+              {loading ? '…' : formatNzd(summary.grossNzd)}
+            </div>
+            <div className="text-[11px] text-[#6c7589] tabular-nums">
+              {formatUsd(summary.grossUsd)} USD ·{' '}
+              {summary.giftCount.toLocaleString('en-US')} gifts (per-gift FX)
+            </div>
           </div>
-          <div className="text-[11px] text-[#6c7589] tabular-nums">
-            Main: {summary.coinsInMain.toLocaleString('en-US')} · OT:{' '}
-            {summary.coinsInOt.toLocaleString('en-US')}
+
+          <div className="rounded-xl border border-[#252a38] bg-[#13161f] p-4 space-y-1">
+            <div className="text-xs font-medium text-[#9aa3b5]">
+              Realized Prize Expenses (NZD)
+            </div>
+            <div className="text-2xl font-bold text-[#f3f5f9] tabular-nums">
+              {loading ? '…' : formatNzd(summary.realizedPrizeExpenseNzd)}
+            </div>
+            <div className="text-[11px] text-[#6c7589] tabular-nums">
+              Pending est: {formatNzd(pendingPayoutStats.totalNzd)} (
+              {pendingPayoutStats.count} pending) · {summary.payoutCount} gifted
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-[#252a38] bg-[#13161f] p-4 space-y-1">
+            <div className="text-xs font-medium text-[#9aa3b5]">
+              Operating Expenses (Deductible)
+            </div>
+            <div className="text-2xl font-bold text-sky-300 tabular-nums">
+              {loading ? '…' : formatNzd(summary.operatingExpenseNzd)}
+            </div>
+            <div className="text-[11px] text-[#6c7589] tabular-nums">
+              {preset === 'active_vault'
+                ? 'Excluded from single-vault P&L'
+                : `${summary.operatingExpenseCount} recorded bill${summary.operatingExpenseCount === 1 ? '' : 's'} (APIs, SaaS, gear)`}
+            </div>
           </div>
         </div>
 
-        <div className="rounded-xl border border-[#252a38] bg-[#13161f] p-4 space-y-1">
-          <div className="text-xs font-medium text-[#9aa3b5]">
-            Gross Creator Rewards (USD & NZD)
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div className="rounded-xl border border-[#252a38] bg-[#13161f] p-4 space-y-1">
+            <div className="text-xs font-medium text-[#9aa3b5]">
+              Pre-Tax Net Profit (NZD)
+            </div>
+            <div className="text-2xl font-bold text-[#f3f5f9] tabular-nums">
+              {loading ? '…' : formatNzd(summary.preTaxNetNzd)}
+            </div>
+            <div className="text-[11px] text-[#6c7589]">
+              Gross NZD minus prize &amp; operating expenses
+            </div>
           </div>
-          <div className="text-2xl font-bold text-[#f3f5f9] tabular-nums">
-            {loading ? '…' : formatNzd(summary.grossNzd)}
-          </div>
-          <div className="text-[11px] text-[#6c7589] tabular-nums">
-            {formatUsd(summary.grossUsd)} USD ·{' '}
-            {summary.giftCount.toLocaleString('en-US')} gifts (per-gift FX)
-          </div>
-        </div>
 
-        <div className="rounded-xl border border-[#252a38] bg-[#13161f] p-4 space-y-1">
-          <div className="text-xs font-medium text-[#9aa3b5]">
-            Realized Prize Expenses (NZD)
+          <div className="rounded-xl border border-[#252a38] bg-[#13161f] p-4 space-y-1">
+            <div className="text-xs font-medium text-[#9aa3b5]">
+              NZ Tax + ACC Set-Aside (NZD)
+            </div>
+            <div className="text-2xl font-bold text-amber-300 tabular-nums">
+              {loading ? '…' : formatNzd(summary.taxReserveNzd)}
+            </div>
+            <div className="text-[11px] text-[#6c7589] tabular-nums">
+              Combined {combinedTaxPct}% (
+              {rateToPercentString(effectiveSettings.nzMarginalTaxRate)}% Tax +{' '}
+              {rateToPercentString(effectiveSettings.nzAccLevyRate)}% ACC)
+            </div>
           </div>
-          <div className="text-2xl font-bold text-[#f3f5f9] tabular-nums">
-            {loading ? '…' : formatNzd(summary.realizedPrizeExpenseNzd)}
-          </div>
-          <div className="text-[11px] text-[#6c7589] tabular-nums">
-            Pending est: {formatNzd(pendingPayoutStats.totalNzd)} (
-            {pendingPayoutStats.count} pending) · {summary.payoutCount} gifted
-          </div>
-        </div>
 
-        <div className="rounded-xl border border-[#252a38] bg-[#13161f] p-4 space-y-1">
-          <div className="text-xs font-medium text-[#9aa3b5]">
-            Pre-Tax Net Cash Reserve (NZD)
-          </div>
-          <div className="text-2xl font-bold text-[#f3f5f9] tabular-nums">
-            {loading ? '…' : formatNzd(summary.preTaxNetNzd)}
-          </div>
-          <div className="text-[11px] text-[#6c7589]">
-            Gross NZD minus realized prize expenses
-          </div>
-        </div>
-
-        <div className="rounded-xl border border-[#252a38] bg-[#13161f] p-4 space-y-1">
-          <div className="text-xs font-medium text-[#9aa3b5]">
-            NZ Tax + ACC Set-Aside (NZD)
-          </div>
-          <div className="text-2xl font-bold text-amber-300 tabular-nums">
-            {loading ? '…' : formatNzd(summary.taxReserveNzd)}
-          </div>
-          <div className="text-[11px] text-[#6c7589] tabular-nums">
-            Combined {combinedTaxPct}% (
-            {rateToPercentString(effectiveSettings.nzMarginalTaxRate)}% Tax +{' '}
-            {rateToPercentString(effectiveSettings.nzAccLevyRate)}% ACC)
-          </div>
-        </div>
-
-        <div
-          className={`rounded-xl border bg-[#13161f] p-4 space-y-1 ${
-            summary.afterTaxProfitNzd >= 0
-              ? 'border-emerald-500/40'
-              : 'border-red-500/40'
-          }`}
-        >
-          <div className="text-xs font-medium text-[#9aa3b5]">
-            Estimated After-Tax Profit (NZD)
-          </div>
           <div
-            className={`text-2xl font-bold tabular-nums ${
+            className={`rounded-xl border bg-[#13161f] p-4 space-y-1 ${
               summary.afterTaxProfitNzd >= 0
-                ? 'text-emerald-300'
-                : 'text-red-300'
+                ? 'border-emerald-500/40'
+                : 'border-red-500/40'
             }`}
           >
-            {loading ? '…' : formatNzd(summary.afterTaxProfitNzd)}
-          </div>
-          <div className="text-[11px] text-[#6c7589]">
-            Pre-tax reserve minus NZ Tax + ACC set-aside
+            <div className="text-xs font-medium text-[#9aa3b5]">
+              Estimated After-Tax Profit (NZD)
+            </div>
+            <div
+              className={`text-2xl font-bold tabular-nums ${
+                summary.afterTaxProfitNzd >= 0
+                  ? 'text-emerald-300'
+                  : 'text-red-300'
+              }`}
+            >
+              {loading ? '…' : formatNzd(summary.afterTaxProfitNzd)}
+            </div>
+            <div className="text-[11px] text-[#6c7589]">
+              Pre-tax net profit minus NZ Tax + ACC set-aside
+            </div>
           </div>
         </div>
       </section>
@@ -817,7 +1082,7 @@ export function AccountingTab({
         </p>
       </section>
 
-      {/* 3 IRD CSV Exports */}
+      {/* 4 IRD CSV Exports */}
       <section className="rounded-xl border border-[#252a38] bg-[#13161f] p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -831,11 +1096,12 @@ export function AccountingTab({
           </div>
           <span className="text-[11px] text-[#6c7589] tabular-nums">
             {scopedRuns.length} runs · {realizedPayoutsForCsv.length} realized
-            payouts · {scopedGiftsInPeriod.length} gifts
+            payouts · {scopedGiftsInPeriod.length} gifts ·{' '}
+            {operatingExpenses.length} bills
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <button
             type="button"
             disabled={loading}
@@ -862,7 +1128,416 @@ export function AccountingTab({
           >
             ⬇ Itemized Gift Income Audit CSV
           </button>
+
+          <button
+            type="button"
+            disabled={loading}
+            onClick={handleDownloadOperatingExpenses}
+            className="rounded-lg border border-sky-500/35 bg-[#191d28] hover:border-sky-400/70 hover:bg-[#1e2433] px-4 py-2.5 text-xs font-semibold text-sky-200 transition-colors cursor-pointer disabled:opacity-50"
+          >
+            ⬇ Operating Expenses &amp; Bills CSV
+          </button>
         </div>
+      </section>
+
+      {/* Operating Expenses & Tax-Deductible Bills */}
+      <section className="rounded-xl border border-[#252a38] bg-[#13161f] p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-[#f3f5f9]">
+              Operating Expenses &amp; Deductible Business Bills
+            </h2>
+            <p className="text-xs text-[#6c7589] mt-0.5">
+              Log Google Cloud / Gemini API bills, subscriptions, gear, and
+              home-office % expenses. Deductible NZD automatically reduces Pre-Tax
+              Net Profit &amp; Tax Set-Aside for date periods.
+            </p>
+          </div>
+          <div className="text-right text-xs tabular-nums">
+            <div className="text-[#9aa3b5]">
+              {preset === 'active_vault'
+                ? 'NZ Tax Year Bills Total'
+                : 'Period Deductible Total'}
+            </div>
+            <div className="text-base font-bold text-sky-300">
+              {formatNzd(displayedOperatingExpenseTotals.deductibleNzd)}
+            </div>
+          </div>
+        </div>
+
+        {/* Quick-fill presets */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-medium text-[#6c7589] mr-1">
+            Quick Fill:
+          </span>
+          {EXPENSE_QUICK_PRESETS.map((item) => (
+            <button
+              key={item.label}
+              type="button"
+              onClick={() => applyExpensePreset(item)}
+              className="rounded-md border border-[#252a38] bg-[#10131b] hover:border-sky-500/50 hover:text-sky-200 px-2.5 py-1 text-[11px] font-medium text-[#9aa3b5] transition-colors cursor-pointer"
+            >
+              + {item.label}
+            </button>
+          ))}
+        </div>
+
+        {expenseFeedback && (
+          <div
+            className={`rounded-lg border px-3.5 py-2 text-xs font-medium ${
+              expenseFeedback.type === 'ok'
+                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-200'
+                : 'border-red-500/40 bg-red-500/10 text-red-200'
+            }`}
+          >
+            {expenseFeedback.text}
+          </div>
+        )}
+
+        <form
+          onSubmit={handleSaveExpense}
+          className="rounded-lg border border-[#252a38] bg-[#10131b] p-4 space-y-3"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+            <label className="block">
+              <span className="block text-[11px] text-[#9aa3b5] mb-1">
+                Invoice Date (NZT)
+              </span>
+              <input
+                type="date"
+                required
+                value={expDate}
+                onChange={(e) => setExpDate(e.target.value)}
+                className="w-full rounded-lg border border-[#252a38] bg-[#13161f] px-2.5 py-1.5 text-xs text-[#f3f5f9] focus:border-blue-500 focus:outline-none"
+              />
+            </label>
+
+            <label className="block lg:col-span-2">
+              <span className="block text-[11px] text-[#9aa3b5] mb-1">
+                Category
+              </span>
+              <select
+                value={expCategory}
+                onChange={(e) =>
+                  setExpCategory(e.target.value as ExpenseCategory)
+                }
+                className="w-full rounded-lg border border-[#252a38] bg-[#13161f] px-2.5 py-1.5 text-xs text-[#f3f5f9] focus:border-blue-500 focus:outline-none"
+              >
+                {EXPENSE_CATEGORY_OPTIONS.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block lg:col-span-3">
+              <span className="block text-[11px] text-[#9aa3b5] mb-1">
+                Vendor / Supplier
+              </span>
+              <input
+                type="text"
+                required
+                placeholder="e.g. Google Cloud / Gemini API"
+                value={expVendor}
+                onChange={(e) => setExpVendor(e.target.value)}
+                className="w-full rounded-lg border border-[#252a38] bg-[#13161f] px-2.5 py-1.5 text-xs text-[#f3f5f9] placeholder:text-[#555e72] focus:border-blue-500 focus:outline-none"
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+            <label className="block lg:col-span-2">
+              <span className="block text-[11px] text-[#9aa3b5] mb-1">
+                Description
+              </span>
+              <input
+                type="text"
+                required
+                placeholder="e.g. Monthly Gemini API & TTS invoice"
+                value={expDescription}
+                onChange={(e) => setExpDescription(e.target.value)}
+                className="w-full rounded-lg border border-[#252a38] bg-[#13161f] px-2.5 py-1.5 text-xs text-[#f3f5f9] placeholder:text-[#555e72] focus:border-blue-500 focus:outline-none"
+              />
+            </label>
+
+            <label className="block">
+              <span className="block text-[11px] text-[#9aa3b5] mb-1">
+                Currency
+              </span>
+              <select
+                value={expCurrency}
+                onChange={(e) => {
+                  const next = e.target.value as ExpenseCurrency;
+                  setExpCurrency(next);
+                  setExpFx(
+                    next === 'USD' ? String(effectiveSettings.nzdPerUsd) : '1',
+                  );
+                }}
+                className="w-full rounded-lg border border-[#252a38] bg-[#13161f] px-2.5 py-1.5 text-xs text-[#f3f5f9] focus:border-blue-500 focus:outline-none"
+              >
+                <option value="NZD">NZD (NZ$)</option>
+                <option value="USD">USD ($)</option>
+              </select>
+            </label>
+
+            <label className="block">
+              <span className="block text-[11px] text-[#9aa3b5] mb-1">
+                Amount ({expCurrency})
+              </span>
+              <input
+                type="number"
+                step="0.01"
+                min="0.01"
+                required
+                placeholder="0.00"
+                value={expAmount}
+                onChange={(e) => setExpAmount(e.target.value)}
+                className="w-full rounded-lg border border-[#252a38] bg-[#13161f] px-2.5 py-1.5 text-xs text-[#f3f5f9] tabular-nums focus:border-blue-500 focus:outline-none"
+              />
+            </label>
+
+            <label className="block">
+              <span className="block text-[11px] text-[#9aa3b5] mb-1">
+                FX (NZD/USD)
+              </span>
+              <input
+                type="number"
+                step="0.0001"
+                min="0.01"
+                disabled={expCurrency === 'NZD'}
+                value={expCurrency === 'NZD' ? '1.0000' : expFx}
+                onChange={(e) => setExpFx(e.target.value)}
+                className="w-full rounded-lg border border-[#252a38] bg-[#13161f] px-2.5 py-1.5 text-xs text-[#f3f5f9] tabular-nums disabled:opacity-50 focus:border-blue-500 focus:outline-none"
+              />
+            </label>
+
+            <label className="block">
+              <span className="block text-[11px] text-[#9aa3b5] mb-1">
+                Business Use (%)
+              </span>
+              <input
+                type="number"
+                step="1"
+                min="1"
+                max="100"
+                required
+                value={expBizPct}
+                onChange={(e) => setExpBizPct(e.target.value)}
+                className="w-full rounded-lg border border-[#252a38] bg-[#13161f] px-2.5 py-1.5 text-xs text-[#f3f5f9] tabular-nums focus:border-blue-500 focus:outline-none"
+              />
+            </label>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 items-end">
+            <label className="block lg:col-span-2">
+              <span className="block text-[11px] text-[#9aa3b5] mb-1">
+                Invoice / Receipt Ref (optional)
+              </span>
+              <input
+                type="text"
+                placeholder="e.g. GCP-2026-12 or receipt filename"
+                value={expInvoiceRef}
+                onChange={(e) => setExpInvoiceRef(e.target.value)}
+                className="w-full rounded-lg border border-[#252a38] bg-[#13161f] px-2.5 py-1.5 text-xs text-[#f3f5f9] placeholder:text-[#555e72] focus:border-blue-500 focus:outline-none"
+              />
+            </label>
+
+            <label className="block lg:col-span-2">
+              <span className="block text-[11px] text-[#9aa3b5] mb-1">
+                Notes (optional)
+              </span>
+              <input
+                type="text"
+                placeholder="e.g. Paid via NZ Visa ending 1234"
+                value={expNotes}
+                onChange={(e) => setExpNotes(e.target.value)}
+                className="w-full rounded-lg border border-[#252a38] bg-[#13161f] px-2.5 py-1.5 text-xs text-[#f3f5f9] placeholder:text-[#555e72] focus:border-blue-500 focus:outline-none"
+              />
+            </label>
+
+            <label className="flex items-center gap-2 text-xs text-[#f3f5f9] cursor-pointer pb-1.5">
+              <input
+                type="checkbox"
+                checked={expGstIncluded}
+                onChange={(e) => setExpGstIncluded(e.target.checked)}
+                className="h-4 w-4 rounded border-[#252a38] bg-[#13161f] accent-blue-500"
+              />
+              <span>NZ 15% GST Incl.</span>
+            </label>
+
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="submit"
+                disabled={savingExpense}
+                className="w-full rounded-lg bg-sky-600 hover:bg-sky-500 disabled:opacity-50 px-4 py-2 text-xs font-semibold text-white cursor-pointer"
+              >
+                {savingExpense ? 'Saving…' : '+ Add Expense'}
+              </button>
+            </div>
+          </div>
+
+          {expensePreview && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#252a38] pt-2.5 text-[11px] tabular-nums text-[#9aa3b5]">
+              <span>
+                Gross Converted:{' '}
+                <strong className="text-[#f3f5f9]">
+                  {formatNzd(expensePreview.amountNzd)}
+                </strong>
+                {expCurrency === 'USD' && (
+                  <span className="text-[#6c7589]">
+                    {' '}
+                    (FX {expensePreview.fxNzdPerUsd.toFixed(4)})
+                  </span>
+                )}
+              </span>
+              <span>
+                Claimable NZ IRD Deduction ({expBizPct}%):{' '}
+                <strong className="text-sky-300">
+                  {formatNzd(expensePreview.deductibleNzd)}
+                </strong>
+              </span>
+            </div>
+          )}
+        </form>
+
+        {/* Expense Ledger Table */}
+        <div className="overflow-x-auto rounded-lg border border-[#252a38]">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="border-b border-[#252a38] bg-[#10131b] text-[11px] font-semibold uppercase tracking-wider text-[#6c7589]">
+                <th className="py-2.5 px-3">Date (NZT)</th>
+                <th className="py-2.5 px-3">Category</th>
+                <th className="py-2.5 px-3">Vendor &amp; Description</th>
+                <th className="py-2.5 px-3 text-right">Billed</th>
+                <th className="py-2.5 px-3 text-right">Biz %</th>
+                <th className="py-2.5 px-3 text-right">Deductible NZD</th>
+                <th className="py-2.5 px-3">Receipt Ref</th>
+                <th className="py-2.5 px-3 text-right">Action</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#252a38] text-xs">
+              {operatingExpenses.length === 0 ? (
+                <tr>
+                  <td
+                    colSpan={8}
+                    className="py-6 px-4 text-center text-xs text-[#6c7589]"
+                  >
+                    No operating expenses recorded in this window yet. Use the
+                    quick-fill buttons above to log Google Cloud / Gemini API
+                    bills, subscriptions, or gear.
+                  </td>
+                </tr>
+              ) : (
+                operatingExpenses.map((exp) => (
+                  <tr key={exp.id} className="hover:bg-[#191d28]/50">
+                    <td className="py-2.5 px-3 font-mono text-[11px] text-[#9aa3b5] whitespace-nowrap">
+                      {exp.incurredOn}
+                    </td>
+                    <td className="py-2.5 px-3 whitespace-nowrap">
+                      <span className="rounded border border-[#2c3345] bg-[#191d28] px-2 py-0.5 text-[10px] font-semibold text-[#c7cfdf]">
+                        {EXPENSE_CATEGORY_LABELS[exp.category] ?? exp.category}
+                      </span>
+                    </td>
+                    <td className="py-2.5 px-3">
+                      <div className="font-semibold text-[#f3f5f9]">
+                        {exp.vendor}
+                      </div>
+                      <div className="text-[11px] text-[#6c7589]">
+                        {exp.description}
+                        {exp.notes ? ` · ${exp.notes}` : ''}
+                      </div>
+                    </td>
+                    <td className="py-2.5 px-3 text-right tabular-nums whitespace-nowrap">
+                      <div className="text-[#f3f5f9]">
+                        {exp.currency === 'USD'
+                          ? formatUsd(exp.originalAmount)
+                          : formatNzd(exp.originalAmount)}
+                      </div>
+                      {exp.currency === 'USD' && (
+                        <div className="text-[10px] text-[#6c7589]">
+                          {formatNzd(exp.amountNzd)} @ {exp.fxNzdPerUsd}
+                        </div>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3 text-right tabular-nums text-[#9aa3b5] whitespace-nowrap">
+                      {exp.businessUsePct}%
+                    </td>
+                    <td className="py-2.5 px-3 text-right font-bold text-sky-300 tabular-nums whitespace-nowrap">
+                      {formatNzd(exp.deductibleNzd)}
+                      {exp.gstIncluded && (
+                        <span className="ml-1 text-[10px] font-normal text-[#6c7589]">
+                          (GST)
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-2.5 px-3 text-[11px] font-mono text-[#9aa3b5] whitespace-nowrap">
+                      {exp.invoiceRef ?? '—'}
+                    </td>
+                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                      {confirmDeleteExpenseId === exp.id ? (
+                        <span className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={deletingExpenseId === exp.id}
+                            onClick={() => void handleDeleteExpense(exp.id)}
+                            className="rounded border border-red-500/50 bg-red-600/20 px-2 py-0.5 text-[11px] font-semibold text-red-200 hover:bg-red-600/35 cursor-pointer disabled:opacity-50"
+                          >
+                            {deletingExpenseId === exp.id ? '…' : 'Confirm'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteExpenseId(null)}
+                            className="rounded border border-[#252a38] px-2 py-0.5 text-[11px] text-[#9aa3b5] hover:text-[#f3f5f9] cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteExpenseId(exp.id)}
+                          className="rounded border border-[#252a38] hover:border-red-500/50 hover:text-red-300 px-2 py-0.5 text-[11px] text-[#9aa3b5] cursor-pointer"
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+            {operatingExpenses.length > 0 && (
+              <tfoot>
+                <tr className="border-t border-[#252a38] bg-[#10131b] text-xs font-bold tabular-nums">
+                  <td colSpan={3} className="py-2.5 px-3 text-[#9aa3b5]">
+                    Total ({operatingExpenses.length}{' '}
+                    {operatingExpenses.length === 1 ? 'bill' : 'bills'})
+                  </td>
+                  <td className="py-2.5 px-3 text-right text-[#f3f5f9]">
+                    {formatNzd(displayedOperatingExpenseTotals.grossNzd)}
+                  </td>
+                  <td className="py-2.5 px-3" />
+                  <td className="py-2.5 px-3 text-right text-sky-300">
+                    {formatNzd(displayedOperatingExpenseTotals.deductibleNzd)}
+                  </td>
+                  <td colSpan={2} className="py-2.5 px-3" />
+                </tr>
+              </tfoot>
+            )}
+          </table>
+        </div>
+
+        <p className="text-[11px] text-[#6c7589] leading-relaxed">
+          <strong className="text-[#9aa3b5]">NZ IRD Record-Keeping Tip:</strong>{' '}
+          Keep PDF/email receipts for every entry for at least{' '}
+          <strong className="text-[#9aa3b5]">7 years</strong>. Only claim the
+          business-use % for mixed personal/streaming bills, and note that
+          single equipment purchases over{' '}
+          <strong className="text-[#9aa3b5]">NZ$1,000</strong> generally need to
+          be depreciated rather than expensed in full (confirm with a NZ
+          accountant).
+        </p>
       </section>
 
       {/* NZ Accounting & Gameplay Settings Card */}

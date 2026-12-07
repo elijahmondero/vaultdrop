@@ -2,10 +2,12 @@ import { describe, it, expect } from 'vitest';
 import {
   DEFAULT_TIERS,
   buildGiftIncomeCsv,
+  buildOperatingExpenseCsv,
   buildWinnerExpenseCsv,
   buildVaultPnlCsv,
   type VaultRun,
   type GiftEvent,
+  type OperatingExpense,
   type WinnerPayout,
 } from '../index.js';
 
@@ -252,5 +254,37 @@ describe('IRD CSV builders', () => {
     expect(lines[1]).toContain('8.11');
     expect(csv).not.toContain('SIM-001');
     expect(csv).not.toContain('@SimKing');
+  });
+
+  it('builds Operating Expenses CSV with formula sanitization and NZD/USD FX fields', () => {
+    const expenses: OperatingExpense[] = [
+      {
+        id: 'exp-1',
+        incurredOn: '2026-12-07',
+        category: 'ai_api',
+        vendor: 'Google Cloud / Gemini API',
+        description: '=SUM(A1:A2) Monthly bill',
+        currency: 'USD',
+        originalAmount: 12.5,
+        fxNzdPerUsd: 1.86,
+        amountNzd: 23.25,
+        businessUsePct: 100,
+        deductibleNzd: 23.25,
+        gstIncluded: false,
+        invoiceRef: 'INV-2026-12',
+        notes: '+Paid on business card',
+        createdAt: '2026-12-07T02:00:00.000Z',
+      },
+    ];
+
+    const csv = buildOperatingExpenseCsv(expenses);
+    const lines = csv.trim().split('\n');
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain('Deductible NZD');
+    expect(lines[1]).toContain('Cloud & API Bills');
+    expect(lines[1]).toContain("'=SUM(A1:A2) Monthly bill");
+    expect(lines[1]).toContain("'+Paid on business card");
+    expect(lines[1]).toContain('23.25');
+    expect(lines[1]).toContain('INV-2026-12');
   });
 });

@@ -1,6 +1,11 @@
 import { round2 } from './accounting.js';
-import { CREATOR_USD_PER_COIN } from './constants.js';
-import type { GiftEvent, VaultRun, WinnerPayout } from './types.js';
+import { CREATOR_USD_PER_COIN, EXPENSE_CATEGORY_LABELS } from './constants.js';
+import type {
+  GiftEvent,
+  OperatingExpense,
+  VaultRun,
+  WinnerPayout,
+} from './types.js';
 
 const FORMULA_PREFIX_RE = /^[=+\-\t\r]/;
 const CLEAN_HANDLE_RE = /^@[A-Za-z0-9._-]+$/;
@@ -260,6 +265,50 @@ export function buildGiftIncomeCsv(
       gift.idempotencyKey,
     ]);
   }
+
+  return buildCsvDocument(headers, rows);
+}
+
+/**
+ * Build the NZ IRD Operating Expenses & Business Bills CSV.
+ * Includes original currency, FX snapshot, business-use %, deductible NZD, and invoice ref.
+ */
+export function buildOperatingExpenseCsv(expenses: OperatingExpense[]): string {
+  const headers = [
+    'Expense ID',
+    'Incurred Date (NZT)',
+    'Category',
+    'Vendor',
+    'Description',
+    'Currency',
+    'Original Amount',
+    'FX (NZD/USD)',
+    'Gross NZD',
+    'Business Use %',
+    'Deductible NZD',
+    'NZ GST Included',
+    'Invoice / Receipt Ref',
+    'Notes',
+    'Recorded At (UTC)',
+  ];
+
+  const rows: CsvCellValue[][] = expenses.map((exp) => [
+    exp.id,
+    exp.incurredOn,
+    EXPENSE_CATEGORY_LABELS[exp.category] ?? exp.category,
+    exp.vendor,
+    exp.description,
+    exp.currency,
+    moneyCell(exp.originalAmount),
+    exp.fxNzdPerUsd,
+    moneyCell(exp.amountNzd),
+    exp.businessUsePct,
+    moneyCell(exp.deductibleNzd),
+    exp.gstIncluded ? 'Yes' : 'No',
+    exp.invoiceRef ?? '',
+    exp.notes ?? '',
+    exp.createdAt,
+  ]);
 
   return buildCsvDocument(headers, rows);
 }

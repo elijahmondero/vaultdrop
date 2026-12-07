@@ -2,6 +2,8 @@ import {
   round2,
   type AdminSettings,
   type EngineHeartbeat,
+  type ExpenseCategory,
+  type ExpenseCurrency,
   type WinnerPayout,
 } from '@vaultdrop/shared';
 
@@ -150,4 +152,60 @@ export function formatUptime(seconds: number): string {
   const hours = Math.floor(mins / 60);
   const remMins = mins % 60;
   return `${hours}h ${String(remMins).padStart(2, '0')}m`;
+}
+
+const VALID_EXPENSE_CATEGORIES = new Set<ExpenseCategory>([
+  'ai_api',
+  'software_saas',
+  'hardware_gear',
+  'internet_power',
+  'music_assets',
+  'other',
+]);
+
+/**
+ * Validate inputs for recording a business operating expense for NZ IRD deductions.
+ */
+export function validateOperatingExpenseInput(input: {
+  incurredOn: string;
+  category: ExpenseCategory;
+  vendor: string;
+  description: string;
+  currency: ExpenseCurrency;
+  originalAmount: number;
+  fxNzdPerUsd: number;
+  businessUsePct: number;
+}): { ok: true } | { ok: false; error: string } {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.incurredOn.trim())) {
+    return { ok: false, error: 'Incurred date must be in YYYY-MM-DD format.' };
+  }
+  if (!VALID_EXPENSE_CATEGORIES.has(input.category)) {
+    return { ok: false, error: 'Please select a valid expense category.' };
+  }
+  if (input.vendor.trim().length < 2) {
+    return { ok: false, error: 'Vendor / supplier name is required.' };
+  }
+  if (input.description.trim().length < 2) {
+    return { ok: false, error: 'Expense description is required.' };
+  }
+  if (input.currency !== 'NZD' && input.currency !== 'USD') {
+    return { ok: false, error: 'Currency must be NZD or USD.' };
+  }
+  if (!Number.isFinite(input.originalAmount) || input.originalAmount <= 0) {
+    return { ok: false, error: 'Amount must be greater than zero.' };
+  }
+  if (
+    input.currency === 'USD' &&
+    (!Number.isFinite(input.fxNzdPerUsd) || input.fxNzdPerUsd <= 0 || input.fxNzdPerUsd > 20)
+  ) {
+    return { ok: false, error: 'FX rate (NZD/USD) must be a positive number.' };
+  }
+  if (
+    !Number.isFinite(input.businessUsePct) ||
+    input.businessUsePct <= 0 ||
+    input.businessUsePct > 100
+  ) {
+    return { ok: false, error: 'Business use % must be between 1 and 100.' };
+  }
+  return { ok: true };
 }

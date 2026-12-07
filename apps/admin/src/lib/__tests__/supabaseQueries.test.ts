@@ -71,7 +71,7 @@ describe('paginated Supabase queries deterministic id tie-breakers', () => {
     vi.doUnmock('@supabase/supabase-js');
   });
 
-  it('adds secondary .order("id", { ascending: true }) to all 4 fetchAccountingData queries', async () => {
+  it('adds deterministic .order("id") tie-breakers to all 5 fetchAccountingData queries', async () => {
     const { fetchAccountingData } = await import('../supabase.js');
 
     await fetchAccountingData({
@@ -80,7 +80,7 @@ describe('paginated Supabase queries deterministic id tie-breakers', () => {
       rolling12mStartIso: '2025-12-07T11:00:00.000Z',
     });
 
-    expect(invocations).toHaveLength(4);
+    expect(invocations).toHaveLength(5);
 
     // 1. giftsInPeriod
     expect(invocations[0]).toMatchObject({
@@ -118,6 +118,17 @@ describe('paginated Supabase queries deterministic id tie-breakers', () => {
       orders: [
         { column: 'started_at', ascending: true },
         { column: 'id', ascending: true },
+      ],
+      range: [0, 999],
+    });
+
+    // 5. operatingExpenses
+    expect(invocations[4]).toMatchObject({
+      table: 'operating_expenses',
+      orders: [
+        { column: 'incurred_on', ascending: false },
+        { column: 'created_at', ascending: false },
+        { column: 'id', ascending: false },
       ],
       range: [0, 999],
     });

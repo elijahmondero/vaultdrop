@@ -28,6 +28,37 @@ export type TierScalingMode = 'manual' | 'ladder' | 'smart';
 
 export type RunMode = 'sandbox' | 'beta' | 'real';
 
+export type ExpenseCategory =
+  | 'ai_api'
+  | 'software_saas'
+  | 'hardware_gear'
+  | 'internet_power'
+  | 'music_assets'
+  | 'other';
+
+export type ExpenseCurrency = 'NZD' | 'USD';
+
+export interface OperatingExpense {
+  id: string;
+  /** NZ business / invoice date (`YYYY-MM-DD`). */
+  incurredOn: string;
+  category: ExpenseCategory;
+  vendor: string;
+  description: string;
+  currency: ExpenseCurrency;
+  originalAmount: number;
+  fxNzdPerUsd: number;
+  amountNzd: number;
+  /** Deductible business-use percentage (1 to 100). */
+  businessUsePct: number;
+  deductibleNzd: number;
+  gstIncluded: boolean;
+  invoiceRef?: string | null;
+  notes?: string | null;
+  createdBy?: string | null;
+  createdAt: string;
+}
+
 export type AdminCommandType =
   | 'swap_skin'
   | 'queue_tier'
@@ -321,6 +352,9 @@ export interface PeriodIrdSummary {
   grossNzd: number;
   realizedPrizeExpenseUsd: number;
   realizedPrizeExpenseNzd: number;
+  operatingExpenseNzd: number;
+  operatingExpenseCount: number;
+  totalDeductibleExpensesNzd: number;
   preTaxNetNzd: number;
   taxReserveNzd: number;
   afterTaxProfitNzd: number;
