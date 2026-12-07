@@ -193,6 +193,7 @@
     finalBlowHandle: null,
     queuedTierName: null,
     oneShotShield: false,
+    safeArcadeMode: true,
     cohostEnabled: true,
     cohostBubble: null,
     pausedForManualStart: false,
@@ -360,6 +361,9 @@
     state.finalBlowHandle = snap.finalBlowHandle ? cleanHandle(snap.finalBlowHandle) : null;
     state.queuedTierName = snap.queuedTierName ? String(snap.queuedTierName) : null;
     state.oneShotShield = Boolean(snap.oneShotShield);
+    if (typeof snap.safeArcadeMode === 'boolean') {
+      state.safeArcadeMode = snap.safeArcadeMode;
+    }
     if (typeof snap.cohostEnabled === 'boolean') {
       state.cohostEnabled = snap.cohostEnabled;
     }
@@ -666,12 +670,19 @@
       case 'verified_drop': {
         if (msg.data) {
           prependVerifiedDrop(msg.data);
-          state.spotlight = {
-            kind: 'check',
-            text: `VERIFIED DROP: ${cleanHandle(msg.data.handle)}`,
-            sub: `Won ${msg.data.prize}!`,
-            timer: 3.5,
-          };
+          state.spotlight = state.safeArcadeMode
+            ? {
+                kind: 'crown',
+                text: `HALL OF FAME: ${cleanHandle(msg.data.handle)}`,
+                sub: 'Vault Champion Shoutout!',
+                timer: 3.5,
+              }
+            : {
+                kind: 'check',
+                text: `VERIFIED DROP: ${cleanHandle(msg.data.handle)}`,
+                sub: `Won ${msg.data.prize}!`,
+                timer: 3.5,
+              };
         }
         break;
       }
@@ -2051,7 +2062,36 @@
       ctx.textAlign = 'center';
       ctx.font = `800 10.5px ${FONT_UI}`;
       ctx.fillStyle = '#9d174d';
-      ctx.fillText('FREE LIKES RANKING • TAP TO CLIMB #1! (NO REWARD)', W / 2 + 6, pillY + pillH / 2 + 0.5);
+      ctx.fillText(
+        state.safeArcadeMode
+          ? 'FREE LIKES ARENA • TAP TO CLIMB #1!'
+          : 'FREE LIKES RANKING • TAP TO CLIMB #1! (NO REWARD)',
+        W / 2 + 6,
+        pillY + pillH / 2 + 0.5,
+      );
+    } else if (state.safeArcadeMode) {
+      // TikTok-Safe Pure Arcade Pills (status & glory only, zero gift-return promises)
+      drawRoundedRect(16, pillY, 174, pillH, 11);
+      ctx.fillStyle = '#fff7d6';
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = '#f59e0b';
+      ctx.stroke();
+      drawCrownIcon(34, pillY + pillH / 2, 12);
+      ctx.textAlign = 'center';
+      ctx.font = `800 10.5px ${FONT_UI}`;
+      ctx.fillStyle = '#8a4300';
+      ctx.fillText('#1 MVP CROWN', 110, pillY + pillH / 2 + 0.5);
+
+      drawRoundedRect(196, pillY, 168, pillH, 11);
+      ctx.fillStyle = '#e0f4ff';
+      ctx.fill();
+      ctx.lineWidth = 1.4;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.stroke();
+      drawBoltIcon(214, pillY + pillH / 2, 11, '#0284c7');
+      ctx.fillStyle = '#0c4a6e';
+      ctx.fillText('BOSS SLAYER', 286, pillY + pillH / 2 + 0.5);
     } else {
       // Left MVP pill
       drawRoundedRect(16, pillY, 196, pillH, 11);
@@ -2145,9 +2185,11 @@
     ctx.fillStyle = theme.mvpInk || '#8a4300';
     const emptyPrompt = isLikesOnly
       ? 'Tap Likes to claim #1!'
-      : isOneCoinOnly
-        ? 'Send 1-coin Roses for #1!'
-        : 'Send any gift to claim #1!';
+      : state.safeArcadeMode
+        ? 'Join the raid to claim #1!'
+        : isOneCoinOnly
+          ? 'Send 1-coin Roses for #1!'
+          : 'Send any gift to claim #1!';
     ctx.fillText(p1 ? `#1  ${p1.handle}` : emptyPrompt, lbX + 35, lbY + 20);
 
     const scoreUnit = isLikesOnly ? 'LIKES' : 'DMG';
@@ -2173,9 +2215,11 @@
       stage.total === 0
         ? isLikesOnly
           ? 'TAP SCREEN LIKES TO HIT THE VAULT!'
-          : isOneCoinOnly
-            ? 'SEND 1-COIN ROSES TO HIT THE VAULT!'
-            : 'SEND ANY GIFT TO HIT THE VAULT!'
+          : state.safeArcadeMode
+            ? 'TAP LIKES & JOIN THE BOSS RAID!'
+            : isOneCoinOnly
+              ? 'SEND 1-COIN ROSES TO HIT THE VAULT!'
+              : 'SEND ANY GIFT TO HIT THE VAULT!'
         : `${stage.total} RAIDERS • ${stage.onStage} ON STAGE (${Math.round(stage.crowdScale * 100)}%)`;
 
     ctx.font = `800 10px ${FONT_UI}`;
@@ -2434,28 +2478,43 @@
     ctx.strokeStyle = theme.cardBorder;
     ctx.stroke();
 
-    // Verified Drop Row
+    // Verified Drop / Hall of Fame Row
     ctx.textAlign = 'center';
     if (isLikesOnly) {
       ctx.font = `800 10.5px ${FONT_UI}`;
       ctx.fillStyle = '#9d174d';
-      ctx.fillText('FREE WARM-UP • NO PRIZE • TAP LIKES TO RANK #1!', W / 2, dockY + 18.5);
+      ctx.fillText(
+        state.safeArcadeMode
+          ? 'FREE LIKES WARM-UP • TAP LIKES TO RANK #1!'
+          : 'FREE WARM-UP • NO PRIZE • TAP LIKES TO RANK #1!',
+        W / 2,
+        dockY + 18.5,
+      );
     } else if (state.verifiedTicker.length > 0) {
       const tickIdx = Math.floor(t / 4) % state.verifiedTicker.length;
       const tick = state.verifiedTicker[tickIdx];
-      const msg = `VERIFIED DROP: ${tick.handle} won ${tick.prize}`;
+      const msg = state.safeArcadeMode
+        ? `HALL OF FAME: ${tick.handle} — Vault Champion!`
+        : `VERIFIED DROP: ${tick.handle} won ${tick.prize}`;
       ctx.font = `800 10.5px ${FONT_UI}`;
       const tw = ctx.measureText(msg).width;
-      drawCheckBadge(W / 2 - tw / 2 - 11, dockY + 18, 6.5);
-      ctx.fillStyle = theme.verifiedInk || '#047857';
+      if (state.safeArcadeMode) {
+        drawCrownIcon(W / 2 - tw / 2 - 11, dockY + 18, 11);
+        ctx.fillStyle = '#8a4300';
+      } else {
+        drawCheckBadge(W / 2 - tw / 2 - 11, dockY + 18, 6.5);
+        ctx.fillStyle = theme.verifiedInk || '#047857';
+      }
       ctx.fillText(msg, W / 2 + 5, dockY + 18.5);
     } else {
       ctx.font = `800 10.5px ${FONT_UI}`;
       ctx.fillStyle = theme.inkSub || '#573c66';
       ctx.fillText(
-        isOneCoinOnly
-          ? 'SEND 1-COIN ROSES TO CRACK THE VAULT!'
-          : 'TAP LIKES & SEND GIFTS TO CRACK THE VAULT!',
+        state.safeArcadeMode
+          ? 'TEAM UP & TAP LIKES TO CRACK THE VAULT!'
+          : isOneCoinOnly
+            ? 'SEND 1-COIN ROSES TO CRACK THE VAULT!'
+            : 'TAP LIKES & SEND GIFTS TO CRACK THE VAULT!',
         W / 2,
         dockY + 18.5,
       );
@@ -2510,6 +2569,7 @@
 
       // MVP Winner Card
       const isNoRewardRound = isLikesOnly || (state.mvpCoins === 0 && state.finalCoins === 0);
+      const hideRewardDetails = isNoRewardRound || state.safeArcadeMode;
       drawRoundedRect(26, 276, W - 52, 84, 18);
       ctx.fillStyle = 'rgba(255, 224, 102, 0.16)';
       ctx.fill();
@@ -2519,13 +2579,23 @@
       drawCrownIcon(W / 2, 296, 20);
       ctx.font = `700 18px ${FONT_DISPLAY}`;
       ctx.fillStyle = '#ffffff';
-      ctx.fillText(isNoRewardRound ? `#1 TOP TAPPER: ${mvp}` : `MVP: ${mvp}`, W / 2, 323);
+      ctx.fillText(
+        isNoRewardRound
+          ? `#1 TOP TAPPER: ${mvp}`
+          : state.safeArcadeMode
+            ? `#1 MVP CHAMPION: ${mvp}`
+            : `MVP: ${mvp}`,
+        W / 2,
+        323,
+      );
       ctx.font = `800 12.5px ${FONT_UI}`;
       ctx.fillStyle = '#6ee7b7';
       ctx.fillText(
         isNoRewardRound
           ? 'FREE WARM-UP CHAMPION • RANKING ONLY'
-          : `LIVE DROP: ${state.prizeName} (${state.mvpCoins.toLocaleString()} coins)`,
+          : state.safeArcadeMode
+            ? 'HALL OF FAME CROWN • TOP DAMAGE LEADER'
+            : `LIVE DROP: ${state.prizeName} (${state.mvpCoins.toLocaleString()} coins)`,
         W / 2,
         346,
       );
@@ -2540,18 +2610,28 @@
       drawBoltIcon(W / 2 - 78, 401, 14, '#7dd3fc');
       ctx.font = `700 15px ${FONT_DISPLAY}`;
       ctx.fillStyle = '#e0f2fe';
-      ctx.fillText(isNoRewardRound ? `FINAL TAP: ${finalBlow}` : `LAST HIT: ${finalBlow}`, W / 2 + 8, 402);
+      ctx.fillText(
+        isNoRewardRound
+          ? `FINAL TAP: ${finalBlow}`
+          : state.safeArcadeMode
+            ? `BOSS SLAYER: ${finalBlow}`
+            : `LAST HIT: ${finalBlow}`,
+        W / 2 + 8,
+        402,
+      );
       ctx.font = `700 12px ${FONT_UI}`;
       ctx.fillStyle = '#f1f5f9';
       ctx.fillText(
         isNoRewardRound
           ? 'Cracked the Free Likes Vault!'
-          : `Bonus Gift: ${state.finalName} (${state.finalCoins.toLocaleString()} coins)`,
+          : state.safeArcadeMode
+            ? 'Landed the Crushing Final Blow!'
+            : `Bonus Gift: ${state.finalName} (${state.finalCoins.toLocaleString()} coins)`,
         W / 2,
         428,
       );
 
-      // Friendly Claim Instruction Pill
+      // Friendly Instruction Pill
       drawRoundedRect(34, 468, W - 68, 34, 17);
       ctx.fillStyle = 'rgba(244, 114, 182, 0.22)';
       ctx.fill();
@@ -2561,8 +2641,8 @@
       ctx.font = `800 11.5px ${FONT_UI}`;
       ctx.fillStyle = '#fff1f2';
       ctx.fillText(
-        isNoRewardRound
-          ? 'Warm-up complete! Get ready for the next Vault!'
+        hideRewardDetails
+          ? 'GG Team! Get ready for the next Vault!'
           : 'DM us when you go LIVE to claim your gift!',
         W / 2,
         485.5,

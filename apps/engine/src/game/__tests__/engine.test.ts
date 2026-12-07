@@ -1232,8 +1232,13 @@ describe('VaultEngine', () => {
     });
 
     // Switch to Galaxy Vault (2,600 HP) and enable One-Shot Shield (50% = 1,300 max HP hit)
-    engine.applyAdminCommand(makeCommand('queue_tier', { tierId: 'galaxy', oneShotShield: true }));
+    // Safe Arcade Mode defaults to true (TikTok-safe) and toggles cleanly via queue_tier
+    expect(engine.getOverlaySnapshot().safeArcadeMode).toBe(true);
+    engine.applyAdminCommand(makeCommand('queue_tier', { safeArcadeMode: false }));
+    expect(engine.getOverlaySnapshot().safeArcadeMode).toBe(false);
+    engine.applyAdminCommand(makeCommand('queue_tier', { tierId: 'galaxy', oneShotShield: true, safeArcadeMode: true }));
     expect(engine.getOverlaySnapshot().oneShotShield).toBe(true);
+    expect(engine.getOverlaySnapshot().safeArcadeMode).toBe(true);
 
     // Lion (29,999) deals max 1,300 HP (50% of 2,600) so vault stays active, while @whalevip gets full 29,999 MVP DMG!
     const res = engine.ingestGift(

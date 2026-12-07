@@ -754,6 +754,51 @@ export function LiveOpsTab({
             </button>
           </div>
 
+          {/* TikTok-Safe Overlay Display Mode Strip */}
+          <div className="rounded-lg border border-emerald-500/30 bg-emerald-950/15 px-3.5 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-0.5">
+              <div className="text-xs font-semibold text-[#f3f5f9] flex items-center gap-2">
+                <span>🛡️ Overlay Display Mode (TikTok Compliance)</span>
+              </div>
+              <p className="text-[11px] text-[#9aa3b5]">
+                <strong>Safe Arcade Mode (Default ON):</strong> Hides all gift/coin reward promises on OBS — shows{' '}
+                <code>#1 MVP CROWN</code>, <code>BOSS SLAYER</code> &amp; <code>HALL OF FAME</code> to avoid gift-for-gift / gambling flags.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() =>
+                  void dispatchCommand(
+                    'safe_arcade:on',
+                    'queue_tier',
+                    { safeArcadeMode: true },
+                    'Safe Arcade Mode ON: OBS overlay shows #1 MVP Crown, Boss Slayer & Hall of Fame (zero gift payout promises).',
+                  )
+                }
+                className="rounded-md border border-emerald-500/45 bg-emerald-500/20 hover:bg-emerald-500/30 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 cursor-pointer disabled:opacity-50"
+              >
+                🛡️ Safe Arcade ON
+              </button>
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() =>
+                  void dispatchCommand(
+                    'safe_arcade:off',
+                    'queue_tier',
+                    { safeArcadeMode: false },
+                    'Show Gift Rewards ON: OBS overlay now displays MVP & Final Blow gift prizes (note: higher TikTok moderation risk).',
+                  )
+                }
+                className="rounded-md border border-amber-500/35 bg-[#10131b] hover:border-amber-500/60 hover:text-amber-200 px-2.5 py-1 text-[11px] font-medium text-[#9aa3b5] cursor-pointer disabled:opacity-50"
+              >
+                🎁 Show Gift Rewards
+              </button>
+            </div>
+          </div>
+
           {/* AI Co-Host (Gemini + PNGTuber) Control Strip */}
           <div className="rounded-lg border border-purple-500/30 bg-purple-950/15 px-3.5 py-3 space-y-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">

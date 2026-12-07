@@ -172,6 +172,7 @@ export class VaultEngine extends EventEmitter {
   private sandboxSlot: SlotState | null = null;
   private sandboxVaultSeq = 0;
   private cohostEnabled = true;
+  private safeArcadeMode = true;
 
   constructor(
     repo: VaultRepository,
@@ -1079,6 +1080,10 @@ export class VaultEngine extends EventEmitter {
           slot.oneShotShield = cmd.payload.oneShotShield;
           updatedOption = true;
         }
+        if (typeof cmd.payload.safeArcadeMode === 'boolean') {
+          this.safeArcadeMode = cmd.payload.safeArcadeMode;
+          updatedOption = true;
+        }
         if (updatedOption && cmd.payload.tierId === undefined) {
           this.emitOverlay({ type: 'snapshot', data: this.buildSnapshotForSlot(slot) });
           return;
@@ -1325,6 +1330,7 @@ export class VaultEngine extends EventEmitter {
       tierScalingMode: slot.tierScalingMode,
       viewerCount: slot.viewerCount,
       oneShotShield: slot.oneShotShield,
+      safeArcadeMode: this.safeArcadeMode,
       cohostEnabled: this.cohostEnabled,
       pausedForManualStart: slot.pausedForManualStart,
     };

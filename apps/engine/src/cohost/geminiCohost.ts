@@ -38,6 +38,7 @@ const SYSTEM_INSTRUCTION = [
   'Celebrate viewers by name, hype teamwork, crown steals, likes frenzies, and Overtime Snipe Wars.',
   'STRICT RULES:',
   '- NEVER beg for or pressure viewers to send gifts or spend money.',
+  '- NEVER promise return gifts, coin payouts, or prizes in exchange for gifting — celebrate crowns, Boss Slayer titles, Hall of Fame status, and pure arcade fun.',
   '- NEVER mention gambling, betting, raffles, lotteries, jackpots, cash prizes, PayPal, or real money.',
   '- NEVER output URLs, emojis, hashtags, or profanity.',
   '- Keep it joyful, warm, playful, and safe for all ages on TikTok LIVE.',

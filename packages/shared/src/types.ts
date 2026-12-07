@@ -243,6 +243,7 @@ export interface OverlaySnapshot {
   tierScalingMode?: TierScalingMode;
   viewerCount?: number | null;
   oneShotShield?: boolean;
+  safeArcadeMode?: boolean;
   cohostEnabled?: boolean;
   pausedForManualStart: boolean;
 }
