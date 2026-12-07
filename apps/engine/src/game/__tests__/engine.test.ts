@@ -1194,4 +1194,70 @@ describe('VaultEngine', () => {
     // Stays on TTU after reaching the top of the ladder
     expect(engine.getOverlaySnapshot().tierId).toBe('ttu');
   });
+
+  it('emits vip_support shoutout for non-qualifying warm-up gifts and enforces One-Shot Shield (50% HP cap) when enabled', () => {
+    const nowMs = Date.parse('2026-12-06T12:00:00.000Z');
+    const { db, repo } = createRepo();
+    const engine = new VaultEngine(
+      repo,
+      ALL_DEFAULT_TIERS,
+      makeSettings({ activeTierId: 'rose_trial' }),
+      { now: () => nowMs },
+    );
+    engine.hydrate();
+
+    const events: OverlayDeltaEvent[] = [];
+    engine.on('overlay_event', (ev: OverlayDeltaEvent) => events.push(ev));
+
+    // Lion (29,999) during 1-Coin Rose Vault -> 0 HP damage, logged for IRD, emits vip_support!
+    engine.ingestGift(
+      makeGiftInput({
+        tiktokUserId: 'uWhale',
+        handle: '@whalevip',
+        giftName: 'Lion',
+        unitCoins: 29999,
+        deltaCount: 1,
+        occurredAt: new Date(nowMs),
+      }),
+    );
+    expect(engine.getOverlaySnapshot().damageDealt).toBe(0);
+    expect(events).toContainEqual({
+      type: 'vip_support',
+      data: {
+        handle: '@whalevip',
+        giftName: 'Lion',
+        totalCoins: 29999,
+        damageMode: 'one_coin_only',
+      },
+    });
+
+    // Switch to Galaxy Vault (2,600 HP) and enable One-Shot Shield (50% = 1,300 max HP hit)
+    engine.applyAdminCommand(makeCommand('queue_tier', { tierId: 'galaxy', oneShotShield: true }));
+    expect(engine.getOverlaySnapshot().oneShotShield).toBe(true);
+
+    // Lion (29,999) deals max 1,300 HP (50% of 2,600) so vault stays active, while @whalevip gets full 29,999 MVP DMG!
+    const res = engine.ingestGift(
+      makeGiftInput({
+        tiktokUserId: 'uWhale',
+        handle: '@whalevip',
+        giftName: 'Lion',
+        unitCoins: 29999,
+        deltaCount: 1,
+        occurredAt: new Date(nowMs + 1000),
+      }),
+    );
+    expect(res.accepted).toBe(true);
+    expect(res.crackedNow).toBe(false);
+    const snap = engine.getOverlaySnapshot();
+    expect(snap.phase).toBe('active');
+    expect(snap.damageDealt).toBe(1300);
+    expect(snap.mvpHandle).toBe('@whalevip');
+    expect(snap.raiders[0]?.dmg).toBe(29999);
+    expect(events.some((e) => e.type === 'gift_hit' && e.data.shieldCapped === true)).toBe(true);
+
+    // Both Lions recorded in gift_events for 100% IRD accuracy
+    expect(
+      (db.prepare('SELECT SUM(total_coins) AS total FROM gift_events').get() as { total: number }).total,
+    ).toBe(59998);
+  });
 });

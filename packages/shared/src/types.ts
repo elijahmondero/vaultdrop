@@ -200,6 +200,7 @@ export interface OverlaySnapshot {
   verifiedTicker: Array<{ handle: string; prize: string }>;
   queuedTierId: string | null;
   queuedTierName?: string | null;
+  oneShotShield?: boolean;
   pausedForManualStart: boolean;
 }
 
@@ -216,12 +217,22 @@ export type OverlayDeltaEvent =
         deltaCount: number;
         totalCoins: number;
         damageAmount?: number;
+        shieldCapped?: boolean;
         phase: 'active' | 'overtime';
         damageDealt: number;
         overtimeCoins: number;
         mvpHandle: string | null;
         dethronedHandle: string | null;
         finalBlowHandle: string | null;
+      };
+    }
+  | {
+      type: 'vip_support';
+      data: {
+        handle: string;
+        giftName: string;
+        totalCoins: number;
+        damageMode: DamageMode;
       };
     }
   | { type: 'like_update'; data: { likes: number; totalLikes?: number } }

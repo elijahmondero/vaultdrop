@@ -514,6 +514,36 @@ export function LiveOpsTab({
                 >
                   Repeat Same Tier
                 </button>
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() =>
+                    void dispatchCommand(
+                      'shield:on',
+                      'queue_tier',
+                      { oneShotShield: true },
+                      'One-Shot Shield ON: no single gift can deal more than 50% of Vault HP (full coins still count for MVP & IRD).',
+                    )
+                  }
+                  className="rounded-md border border-sky-500/35 bg-sky-500/10 hover:bg-sky-500/20 px-2.5 py-1 text-[11px] font-semibold text-sky-200 cursor-pointer disabled:opacity-50"
+                >
+                  🛡️ One-Shot Shield ON
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() =>
+                    void dispatchCommand(
+                      'shield:off',
+                      'queue_tier',
+                      { oneShotShield: false },
+                      'One-Shot Shield OFF: mega gifts can one-shot small vaults.',
+                    )
+                  }
+                  className="rounded-md border border-[#252a38] bg-[#10131b] hover:border-[#363e52] px-2.5 py-1 text-[11px] font-medium text-[#9aa3b5] hover:text-[#f3f5f9] cursor-pointer disabled:opacity-50"
+                >
+                  Shield OFF
+                </button>
               </div>
             </div>
 
@@ -741,15 +771,30 @@ export function LiveOpsTab({
             disabled={!isSimulatorActive || busyAction !== null}
             onClick={() =>
               void dispatchCommand(
-                'sim:stop_rush_100',
+                'sim:start_realistic_pace',
                 'sim_control',
-                { action: 'stop_rush_100' },
-                '[SIM] Stopped 100-Player Rush.',
+                { action: 'start_realistic_pace' },
+                '[SIM] Started Realistic Small-Room Pace (1 gift every ~2s + gentle likes).',
+              )
+            }
+            className="rounded-lg border border-sky-500/40 bg-sky-500/15 hover:bg-sky-500/25 disabled:cursor-not-allowed disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-sky-200 transition-colors cursor-pointer"
+          >
+            🐢 Realistic Live Pace
+          </button>
+          <button
+            type="button"
+            disabled={!isSimulatorActive || busyAction !== null}
+            onClick={() =>
+              void dispatchCommand(
+                'sim:stop_all',
+                'sim_control',
+                { action: 'stop_all' },
+                '[SIM] Stopped all active simulator loops.',
               )
             }
             className="rounded-lg border border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-rose-200 transition-colors cursor-pointer"
           >
-            ⏹ Stop 100-Player Rush
+            ⏹ Stop All Sim
           </button>
           <button
             type="button"

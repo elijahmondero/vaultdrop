@@ -65,6 +65,7 @@ type SlotState = {
   frenzyLeftSec: number;
   queuedTierId: string | null;
   autoEscalateTiers: boolean;
+  oneShotShield: boolean;
   pausedForManualStart: boolean;
   verifiedTicker: Array<{ handle: string; prize: string }>;
   activePhaseHitHistory: ActiveHitEntry[];
@@ -274,6 +275,7 @@ export class VaultEngine extends EventEmitter {
       frenzyLeftSec: 0,
       queuedTierId: null,
       autoEscalateTiers: false,
+      oneShotShield: false,
       pausedForManualStart: false,
       verifiedTicker: [],
       activePhaseHitHistory: [],
@@ -435,6 +437,7 @@ export class VaultEngine extends EventEmitter {
     const candidateRaiders = slot.raiders.map((r) => ({ ...r }));
     const candidateRun = cloneRun(slot.run);
     let crackedNow = false;
+    let shieldCapped = false;
 
     if (dealsDamage) {
       const existingRaider = candidateRaiders.find((r) => r.handle === handle);
@@ -462,9 +465,14 @@ export class VaultEngine extends EventEmitter {
       candidateRun.mvpDamage = topRaider?.dmg ?? 0;
 
       if (giftPhase === 'active') {
-        const nextDamage = candidateRun.damageDealt + totalCoins;
+        const maxSingleHitHp = slot.oneShotShield
+          ? Math.max(1, Math.ceil(candidateRun.targetHp * 0.5))
+          : totalCoins;
+        const hpHit = Math.min(totalCoins, maxSingleHitHp);
+        shieldCapped = slot.oneShotShield && totalCoins > maxSingleHitHp;
+        const nextDamage = candidateRun.damageDealt + hpHit;
         if (nextDamage >= candidateRun.targetHp) {
-          const overflow = nextDamage - candidateRun.targetHp;
+          const overflow = Math.max(0, totalCoins - (candidateRun.targetHp - candidateRun.damageDealt));
           candidateRun.damageDealt = candidateRun.targetHp;
           candidateRun.overtimeCoins += overflow;
           candidateRun.status = 'overtime';
@@ -527,6 +535,15 @@ export class VaultEngine extends EventEmitter {
     }
 
     if (!dealsDamage) {
+      this.emitOverlay({
+        type: 'vip_support',
+        data: {
+          handle,
+          giftName: input.giftName,
+          totalCoins,
+          damageMode,
+        },
+      });
       return {
         accepted: true,
         runId: candidateRun.id,
@@ -566,6 +583,7 @@ export class VaultEngine extends EventEmitter {
         deltaCount: giftEvent.deltaCount,
         totalCoins,
         damageAmount: totalCoins,
+        ...(shieldCapped ? { shieldCapped: true } : {}),
         phase: giftPhase,
         damageDealt: candidateRun.damageDealt,
         overtimeCoins: candidateRun.overtimeCoins,
@@ -819,12 +837,18 @@ export class VaultEngine extends EventEmitter {
       }
 
       case 'queue_tier': {
+        let updatedOption = false;
         if (typeof cmd.payload.autoEscalate === 'boolean') {
           slot.autoEscalateTiers = cmd.payload.autoEscalate;
-          if (cmd.payload.tierId === undefined) {
-            this.emitOverlay({ type: 'snapshot', data: this.buildSnapshotForSlot(slot) });
-            return;
-          }
+          updatedOption = true;
+        }
+        if (typeof cmd.payload.oneShotShield === 'boolean') {
+          slot.oneShotShield = cmd.payload.oneShotShield;
+          updatedOption = true;
+        }
+        if (updatedOption && cmd.payload.tierId === undefined) {
+          this.emitOverlay({ type: 'snapshot', data: this.buildSnapshotForSlot(slot) });
+          return;
         }
         if (cmd.payload.tierId === null || cmd.payload.tierId === '') {
           slot.queuedTierId = null;
@@ -994,6 +1018,7 @@ export class VaultEngine extends EventEmitter {
         : slot.autoEscalateTiers
           ? (this.getNextLadderTier(run.tierId)?.name ?? null)
           : null,
+      oneShotShield: slot.oneShotShield,
       pausedForManualStart: slot.pausedForManualStart,
     };
   }

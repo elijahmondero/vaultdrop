@@ -191,6 +191,7 @@
     mvpHandle: null,
     finalBlowHandle: null,
     queuedTierName: null,
+    oneShotShield: false,
     pausedForManualStart: false,
     players: new Map(),
     sortedPlayers: [],
@@ -354,6 +355,7 @@
     state.mvpHandle = snap.mvpHandle ? cleanHandle(snap.mvpHandle) : null;
     state.finalBlowHandle = snap.finalBlowHandle ? cleanHandle(snap.finalBlowHandle) : null;
     state.queuedTierName = snap.queuedTierName ? String(snap.queuedTierName) : null;
+    state.oneShotShield = Boolean(snap.oneShotShield);
     state.pausedForManualStart = Boolean(snap.pausedForManualStart);
     state.verifiedTicker = Array.isArray(snap.verifiedTicker)
       ? snap.verifiedTicker.slice(0, MAX_VERIFIED_TICKER)
@@ -447,7 +449,15 @@
     const theme = THEMES[state.skin] || THEMES.christmas;
     const giftName = typeof data.giftName === 'string' && data.giftName ? data.giftName : 'Gift';
 
-    if (data.dethronedHandle) {
+    if (data.shieldCapped) {
+      state.spotlight = {
+        kind: 'bolt',
+        text: `ONE-SHOT SHIELD! ${handle} sent ${giftName}!`,
+        sub: `+${coins.toLocaleString()} MVP DMG • Vault HP capped at 50%!`,
+        timer: 4.2,
+      };
+      playSfx('dethrone');
+    } else if (data.dethronedHandle) {
       const prevTop = cleanHandle(data.dethronedHandle);
       state.spotlight = {
         kind: 'crown',
@@ -538,6 +548,43 @@
       }
       case 'gift_hit': {
         applyGiftHit(msg.data);
+        break;
+      }
+      case 'vip_support': {
+        if (msg.data) {
+          const vipHandle = cleanHandle(msg.data.handle);
+          const vipGift = msg.data.giftName || 'Gift';
+          const vipCoins = Math.max(0, Number(msg.data.totalCoins) || 0);
+          const modeHint =
+            msg.data.damageMode === 'likes_only'
+              ? 'Free Likes Round — Tap Likes to rank #1!'
+              : '1-Coin Round — Send Roses to hit HP!';
+          state.spotlight = {
+            kind: 'crown',
+            text: `VIP SUPPORT: ${vipHandle} sent ${vipGift}!`,
+            sub: `Thank you! (+${vipCoins.toLocaleString()} coins) • ${modeHint}`,
+            timer: 4.5,
+          };
+          state.bossSquash = 0.85;
+          for (let i = 0; i < 18; i += 1) {
+            if (state.particles.length >= MAX_PARTICLES) {
+              state.particles.shift();
+            }
+            const ang = Math.random() * Math.PI * 2;
+            const spd = 1.6 + Math.random() * 4.2;
+            state.particles.push({
+              x: CX,
+              y: CY,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd - 0.8,
+              r: 3 + Math.random() * 3,
+              shape: i % 2 === 0 ? 'star' : 'heart',
+              color: i % 2 === 0 ? '#ffe066' : '#f472b6',
+              life: 1,
+            });
+          }
+          playSfx(vipCoins >= 100 ? 'dethrone' : 'big');
+        }
         break;
       }
       case 'like_update': {
@@ -1605,8 +1652,9 @@
       ctx.textAlign = 'center';
       ctx.font = `700 13px ${FONT_DISPLAY}`;
       const hpPrefix = isLikesOnly ? 'LIKES' : isOneCoinOnly ? '1-COIN ROSES' : 'HP';
+      const shieldTag = state.oneShotShield && !isLikesOnly && !isOneCoinOnly ? ' • SHIELD' : '';
       fillStickerText(
-        `${hpPrefix}  ${hpLeft.toLocaleString()} / ${state.targetHp.toLocaleString()}`,
+        `${hpPrefix}  ${hpLeft.toLocaleString()} / ${state.targetHp.toLocaleString()}${shieldTag}`,
         W / 2,
         barY + barH / 2 + 0.5,
         '#ffffff',

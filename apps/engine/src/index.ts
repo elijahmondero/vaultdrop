@@ -201,9 +201,20 @@ async function main(): Promise<void> {
         simulatorAdapter.stopAutoCrowd();
         logger.info('system', 'Simulator auto-crowd stopped');
         return;
+      case 'start_realistic_pace':
+        simulatorAdapter.stopRush100();
+        simulatorAdapter.stopAutoCrowd();
+        simulatorAdapter.startRealisticPace();
+        logger.info('system', 'Simulator realistic small-room pace started');
+        return;
+      case 'stop_realistic_pace':
+        simulatorAdapter.stopRealisticPace();
+        logger.info('system', 'Simulator realistic small-room pace stopped');
+        return;
       case 'stop_all':
         simulatorAdapter.stopRush100();
         simulatorAdapter.stopAutoCrowd();
+        simulatorAdapter.stopRealisticPace();
         logger.info('system', 'Simulator loops stopped');
         return;
       case 'fire_likes': {

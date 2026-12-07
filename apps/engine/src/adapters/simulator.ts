@@ -12,6 +12,7 @@ export interface SimulatorAdapterOptions {
 }
 
 const AUTO_CROWD_INTERVAL_MS = 650;
+const REALISTIC_PACE_INTERVAL_MS = 1900;
 const RUSH_100_INTERVAL_MS = 180;
 const RUSH_100_PLAYER_COUNT = 100;
 const RUSH_100_GIFTS_PER_TICK = 2;
@@ -66,8 +67,10 @@ export class SimulatorAdapter implements GiftAdapter {
   private state: HeartbeatTikTokStatus = 'disconnected';
   private lastEventAt: string | null = null;
   private autoCrowdTimer: ReturnType<typeof setInterval> | null = null;
+  private realisticPaceTimer: ReturnType<typeof setInterval> | null = null;
   private rush100Timer: ReturnType<typeof setInterval> | null = null;
   private crowdTick = 0;
+  private realisticTick = 0;
   private rushPlayerCursor = 0;
 
   constructor(options: SimulatorAdapterOptions) {
@@ -92,6 +95,10 @@ export class SimulatorAdapter implements GiftAdapter {
     if (this.autoCrowdTimer !== null) {
       clearInterval(this.autoCrowdTimer);
       this.autoCrowdTimer = null;
+    }
+    if (this.realisticPaceTimer !== null) {
+      clearInterval(this.realisticPaceTimer);
+      this.realisticPaceTimer = null;
     }
     if (this.rush100Timer !== null) {
       clearInterval(this.rush100Timer);
@@ -214,6 +221,55 @@ export class SimulatorAdapter implements GiftAdapter {
     if (this.autoCrowdTimer !== null) {
       clearInterval(this.autoCrowdTimer);
       this.autoCrowdTimer = null;
+    }
+    return false;
+  }
+
+  /**
+   * Start realistic small-room live stream pace (`1900ms` interval, gentle gifts & likes).
+   */
+  startRealisticPace(): boolean {
+    if (this.realisticPaceTimer !== null) {
+      return true;
+    }
+    this.realisticPaceTimer = setInterval(() => {
+      const handle = CROWD_HANDLES[this.realisticTick % CROWD_HANDLES.length];
+      const idx = this.realisticTick;
+      this.realisticTick += 1;
+      let damageMode = 'all_gifts';
+      try {
+        const run = this.engine.getActiveRun(true);
+        if (run.status === 'celebrate' || run.status === 'completed' || run.status === 'archived') {
+          return;
+        }
+        damageMode = run.tierSnapshot.damageMode ?? 'all_gifts';
+      } catch {
+        damageMode = 'all_gifts';
+      }
+      if (damageMode === 'likes_only') {
+        this.fireLikes(handle, 12 + ((idx * 5) % 18));
+        return;
+      }
+      if (idx % 2 === 0) {
+        this.fireLikes(handle, 25 + ((idx * 9) % 35));
+      }
+      if (damageMode === 'one_coin_only') {
+        this.fireSingleGift(handle, 'Rose', 1, 1);
+        return;
+      }
+      const gift = SIM_GIFTS_SMALL[idx % SIM_GIFTS_SMALL.length];
+      this.fireSingleGift(handle, gift.giftName, gift.unitCoins, 1);
+    }, REALISTIC_PACE_INTERVAL_MS);
+    return true;
+  }
+
+  /**
+   * Stop realistic small-room pace if running.
+   */
+  stopRealisticPace(): boolean {
+    if (this.realisticPaceTimer !== null) {
+      clearInterval(this.realisticPaceTimer);
+      this.realisticPaceTimer = null;
     }
     return false;
   }
