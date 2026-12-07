@@ -37,6 +37,15 @@ export interface LocalOverlayServer {
 
 const LOOPBACK_HOST = '127.0.0.1' as const;
 
+const AUDIO_CONTENT_TYPES: Readonly<Record<string, string>> = {
+  '.mp3': 'audio/mpeg',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
+};
+
+const SAFE_AUDIO_FILENAME = /^[a-zA-Z0-9_-]+\.(mp3|ogg|wav|m4a)$/i;
+
 const OVERLAY_ASSETS: ReadonlyMap<string, { file: string; contentType: string }> = new Map([
   ['/overlay', { file: 'index.html', contentType: 'text/html; charset=utf-8' }],
   ['/overlay/', { file: 'index.html', contentType: 'text/html; charset=utf-8' }],
@@ -174,6 +183,55 @@ export function createLocalOverlayServer(options: LocalOverlayServerOptions): Lo
         res.setHeader('Content-Type', 'application/json; charset=utf-8');
         res.setHeader('Cache-Control', 'no-store');
         res.end(JSON.stringify({ ok: false }));
+      }
+      return;
+    }
+
+    if (pathname === '/overlay/audio-manifest.js') {
+      const audioDir = path.resolve(resolvedOverlayDir, 'audio');
+      let files: string[] = [];
+      try {
+        const entries = await fs.readdir(audioDir);
+        files = entries.filter((name) => SAFE_AUDIO_FILENAME.test(name)).sort();
+      } catch {
+        files = [];
+      }
+      const scriptBody = `window.VaultOverlayAudioFiles = ${JSON.stringify(files)};\n`;
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.end(req.method === 'HEAD' ? undefined : scriptBody);
+      return;
+    }
+
+    if (pathname.startsWith('/overlay/audio/')) {
+      const filename = pathname.slice('/overlay/audio/'.length);
+      if (!SAFE_AUDIO_FILENAME.test(filename)) {
+        writeNotFound(res);
+        return;
+      }
+      const ext = path.extname(filename).toLowerCase();
+      const contentType = AUDIO_CONTENT_TYPES[ext];
+      if (!contentType) {
+        writeNotFound(res);
+        return;
+      }
+      const audioDir = path.resolve(resolvedOverlayDir, 'audio');
+      const filePath = path.resolve(audioDir, filename);
+      if (!filePath.startsWith(audioDir + path.sep)) {
+        writeNotFound(res);
+        return;
+      }
+      try {
+        const content = await fs.readFile(filePath);
+        res.statusCode = 200;
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.end(req.method === 'HEAD' ? undefined : content);
+      } catch {
+        writeNotFound(res);
       }
       return;
     }

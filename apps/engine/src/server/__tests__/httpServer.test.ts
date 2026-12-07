@@ -259,6 +259,7 @@ describe('Engine Config & Local Loopback Overlay Server', () => {
       const routes = [
         { path: '/overlay', expectedType: 'text/html' },
         { path: '/overlay/', expectedType: 'text/html' },
+        { path: '/overlay/audio-manifest.js', expectedType: 'application/javascript' },
         { path: '/overlay/renderer.js', expectedType: 'application/javascript' },
         { path: '/overlay/sfx.js', expectedType: 'application/javascript' },
       ];
@@ -280,6 +281,8 @@ describe('Engine Config & Local Loopback Overlay Server', () => {
         '/overlay/../../.env',
         '/overlay/%2e%2e/.env',
         '/overlay/..%2f..%2fpackage.json',
+        '/overlay/audio/../../.env',
+        '/overlay/audio/README.txt',
         '/',
         '/unknown',
       ];
@@ -668,6 +671,63 @@ describe('Engine Config & Local Loopback Overlay Server', () => {
       drawnLabels.length = 0;
       rafCallback!(5032);
       expect(drawnLabels).toContain('@LateOut…');
+    });
+
+    it('parses sfx.js cleanly and serves /overlay/audio-manifest.js plus whitelisted audio files', async () => {
+      const sfxCode = fs.readFileSync(path.join(REAL_OVERLAY_DIR, 'sfx.js'), 'utf8');
+      expect(() => new vm.Script(sfxCode, { filename: 'sfx.js' })).not.toThrow();
+
+      // Create temporary overlayDir with a sample local drop-in mp3 file
+      const tmpOverlay = fs.mkdtempSync(path.join(os.tmpdir(), 'vaultdrop-audio-'));
+      tempDirs.push(tmpOverlay);
+      const audioDir = path.join(tmpOverlay, 'audio');
+      fs.mkdirSync(audioDir, { recursive: true });
+      fs.writeFileSync(path.join(audioDir, 'bgm-christmas.mp3'), Buffer.from('ID3mock'));
+      fs.writeFileSync(path.join(audioDir, 'README.txt'), 'ignore me');
+
+      const { engine, logger } = createEngineHarness('simulator');
+      const server = createLocalOverlayServer({
+        engine,
+        overlayDir: tmpOverlay,
+        port: 0,
+        logger,
+        getHealth: () => ({
+          ok: true,
+          uptimeSec: 1,
+          adapter: {
+            mode: 'simulator',
+            state: 'simulator',
+            username: 'simulator',
+            reconnectCount: 0,
+            lastEventAt: null,
+            lastError: null,
+          },
+          outboxPending: 0,
+          activeRunId: engine.getActiveRun().id,
+          vaultCode: engine.getActiveRun().vaultCode,
+          phase: 'active',
+          isSimulated: true,
+          overlayClients: 0,
+          memoryRssMb: 30,
+        }),
+      });
+      cleanups.push(() => server.stop());
+      const { host, port } = await server.start();
+      const base = `http://${host}:${port}`;
+
+      const manifestRes = await fetch(`${base}/overlay/audio-manifest.js`);
+      expect(manifestRes.status).toBe(200);
+      const manifestText = await manifestRes.text();
+      expect(manifestText).toContain('bgm-christmas.mp3');
+      expect(manifestText).not.toContain('README.txt');
+
+      const mp3Res = await fetch(`${base}/overlay/audio/bgm-christmas.mp3`);
+      expect(mp3Res.status).toBe(200);
+      expect(mp3Res.headers.get('content-type')).toBe('audio/mpeg');
+      expect(await mp3Res.text()).toBe('ID3mock');
+
+      const blockedTxt = await fetch(`${base}/overlay/audio/README.txt`);
+      expect(blockedTxt.status).toBe(404);
     });
   });
 });

@@ -126,6 +126,16 @@
     }
   }
 
+  function syncAudioContext() {
+    if (window.VaultOverlaySfx && typeof window.VaultOverlaySfx.setContext === 'function') {
+      window.VaultOverlaySfx.setContext({
+        skin: state.skin,
+        phase: state.phase,
+        frenzyActive: state.frenzyTime > 0,
+      });
+    }
+  }
+
   function cleanHandle(raw) {
     const str = typeof raw === 'string' ? raw.trim() : '';
     if (!str) {
@@ -373,6 +383,7 @@
     }
     state.players = nextPlayers;
     state.playersDirty = true;
+    syncAudioContext();
   }
 
   function applyGiftHit(data) {
@@ -444,8 +455,8 @@
         sub: `Passed ${prevTop} with ${giftName} (+${coins.toLocaleString()})`,
         timer: 4.0,
       };
-      playSfx('big');
-    } else if (coins >= 99) {
+      playSfx('dethrone');
+    } else if (coins >= 99 && Number(data.unitCoins) > 0) {
       state.spotlight = {
         kind: 'gift',
         text: `${handle} sent ${giftName}!`,
@@ -453,6 +464,8 @@
         timer: 3.4,
       };
       playSfx(coins >= 500 ? 'big' : 'hit');
+    } else if (Number(data.unitCoins) === 0) {
+      playSfx('like');
     } else {
       playSfx('hit');
     }
@@ -544,7 +557,8 @@
           sub: '1,000 Likes reached — Keep tapping!',
           timer: 3.5,
         };
-        playSfx('overtime');
+        syncAudioContext();
+        playSfx('frenzy');
         break;
       }
       case 'overtime_start': {
@@ -563,6 +577,7 @@
             sub: 'Last Hit locked — Overtime Snipe for #1 MVP!',
             timer: 4.5,
           };
+          syncAudioContext();
           playSfx('overtime');
         }
         break;
@@ -580,6 +595,7 @@
           if (msg.data.verifiedDrop) {
             prependVerifiedDrop(msg.data.verifiedDrop);
           }
+          syncAudioContext();
           playSfx('win');
         }
         break;
@@ -587,6 +603,7 @@
       case 'skin_changed': {
         if (msg.data && THEMES[msg.data.skin]) {
           state.skin = msg.data.skin;
+          syncAudioContext();
         }
         break;
       }
@@ -1370,7 +1387,12 @@
     const t = now / 1000;
     const frameScale = dt * 60;
 
-    if (state.frenzyTime > 0) state.frenzyTime = Math.max(0, state.frenzyTime - dt);
+    if (state.frenzyTime > 0) {
+      state.frenzyTime = Math.max(0, state.frenzyTime - dt);
+      if (state.frenzyTime === 0) {
+        syncAudioContext();
+      }
+    }
     if (state.shake > 0) state.shake = Math.max(0, state.shake - dt * 28);
     if (state.bossHitFlash > 0) state.bossHitFlash = Math.max(0, state.bossHitFlash - dt * 5.5);
     if (state.bossSquash > 0) state.bossSquash = Math.max(0, state.bossSquash - dt * 6.5);
@@ -1668,6 +1690,24 @@
     ctx.fillStyle = theme.inkMain || '#2b1838';
     ctx.fillText(pillText, W / 2, 203.5);
     drawSandboxBadge();
+
+    if (
+      window.VaultOverlaySfx &&
+      typeof window.VaultOverlaySfx.needsUserGesture === 'function' &&
+      window.VaultOverlaySfx.needsUserGesture()
+    ) {
+      const sW = 74;
+      drawRoundedRect(W - 18 - sW, 195, sW, 16, 8);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.90)';
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.stroke();
+      ctx.font = `800 7.5px ${FONT_UI}`;
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#0369a1';
+      ctx.fillText('TAP FOR AUDIO', W - 18 - sW / 2, 203.5);
+    }
 
     if (state.queuedTierName) {
       const nextText = `NEXT: ${state.queuedTierName.toUpperCase()}`;
