@@ -443,7 +443,7 @@ describe('supabase snake_case <-> camelCase mappers', () => {
       incurred_on: '2026-12-07',
       category: 'ai_api',
       vendor: 'Google Cloud / Gemini API',
-      description: 'Zeek monthly TTS & Flash usage',
+      description: 'Pip monthly TTS & Flash usage',
       currency: 'USD',
       original_amount: '15.00',
       fx_nzd_per_usd: '1.8600',

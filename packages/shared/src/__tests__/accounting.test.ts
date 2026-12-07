@@ -340,7 +340,7 @@ describe('getNzTaxYearBounds & calculatePeriodIrdSummary', () => {
           incurredOn: '2026-12-06',
           category: 'ai_api',
           vendor: 'Google Cloud / Gemini API',
-          description: 'Zeek commentary TTS',
+          description: 'Pip commentary TTS',
           currency: 'USD',
           originalAmount: 10,
           fxNzdPerUsd: 1.86,

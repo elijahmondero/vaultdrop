@@ -130,7 +130,7 @@ const EXPENSE_QUICK_PRESETS: ReadonlyArray<ExpenseQuickPreset> = [
     label: 'Google Cloud / Gemini API (USD)',
     category: 'ai_api',
     vendor: 'Google Cloud / Gemini API',
-    description: 'Zeek commentary & voice API usage',
+    description: 'Pip commentary & voice API usage',
     currency: 'USD',
     businessUsePct: '100',
     gstIncluded: false,

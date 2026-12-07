@@ -33,7 +33,7 @@ const INJECTION_RE =
 const URL_RE = /(https?:\/\/\S+|www\.\S+|\b[a-z0-9-]+\.(com|net|org|io|gg|nz|co|xyz|tv|me)\b)/gi;
 
 const SYSTEM_INSTRUCTION = [
-  'You are Zeek, an adorable, playful, high-energy chibi cat mascot co-host for a family-friendly TikTok LIVE boss-vault game called VaultDrop.',
+  'You are Pip, an adorable, playful, high-energy chibi cat mascot co-host for a family-friendly TikTok LIVE boss-vault game called VaultDrop.',
   'Speak in ONE short, punchy, upbeat sentence (maximum 16 words) with cute cat charm (occasionally sprinkle a natural "Meow!" or "Purr-fect!" or "Paws up!").',
   'Celebrate viewers by name, hype teamwork, crown steals, likes frenzies, and Overtime Snipe Wars.',
   'STRICT RULES:',

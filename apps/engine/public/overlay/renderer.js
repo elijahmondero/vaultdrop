@@ -867,7 +867,7 @@
     const bounce = isTalking ? -talkLevel * 4.5 : Math.sin(t * 2.8) * 1.2;
     const drawY = cy + bounce;
 
-    // 1. Speech Bubble (takes priority cleanly beside Zeek when speaking!)
+    // 1. Speech Bubble (takes priority cleanly beside Pip when speaking!)
     if (state.cohostBubble) {
       const bx = 18;
       const by = 532;
@@ -883,7 +883,7 @@
       ctx.strokeStyle = isHype ? '#f59e0b' : '#fb7185';
       ctx.stroke();
 
-      // Cute speech bubble pointer toward Zeek
+      // Cute speech bubble pointer toward Pip
       ctx.beginPath();
       ctx.moveTo(bx + bw - 1, by + 18);
       ctx.lineTo(bx + bw + 9, by + 24);
@@ -909,7 +909,7 @@
       }
     }
 
-    // 2. Zeek Full-Body Chibi Cat + Speaking Aura
+    // 2. Pip Full-Body Chibi Cat + Speaking Aura
     ctx.save();
     if (isTalking) {
       ctx.beginPath();
@@ -941,7 +941,7 @@
       ctx.strokeStyle = isTalking ? '#f59e0b' : '#ffffff';
       ctx.stroke();
     } else {
-      // Soft ground shadow under Zeek's paws
+      // Soft ground shadow under Pip's paws
       ctx.fillStyle = 'rgba(43, 24, 56, 0.14)';
       ctx.beginPath();
       ctx.ellipse(cx, cy + 32, 18, 4.2, 0, 0, Math.PI * 2);
@@ -1013,7 +1013,7 @@
       ctx.arc(cx + 10, drawY + 29.8, 1.8, 0, Math.PI * 2);
       ctx.fill();
 
-      // Cute little front paws (bounce slightly when Zeek talks!)
+      // Cute little front paws (bounce slightly when Pip talks!)
       const pawLift = isTalking ? -talkLevel * 2.5 : 0;
       ctx.fillStyle = '#fff9f2';
       ctx.strokeStyle = '#c08457';
@@ -1193,8 +1193,8 @@
       ctx.stroke();
     }
 
-    // Crisp character nameplate ("ZEEK") cleanly below Zeek's paws
-    drawRoundedRect(cx - 21, 575, 42, 13.5, 6.8);
+    // Crisp character nameplate ("PIP") cleanly below Pip's paws
+    drawRoundedRect(cx - 17, 575, 34, 13.5, 6.8);
     ctx.fillStyle = 'rgba(255, 241, 242, 0.96)';
     ctx.fill();
     ctx.lineWidth = 1.1;
@@ -1204,7 +1204,7 @@
     ctx.textBaseline = 'middle';
     ctx.font = `800 7.5px ${FONT_UI}`;
     ctx.fillStyle = '#9f1239';
-    ctx.fillText('ZEEK', cx, 582);
+    ctx.fillText('PIP', cx, 582);
     ctx.restore();
   }
 
