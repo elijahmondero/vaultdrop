@@ -483,6 +483,38 @@ export function LiveOpsTab({
                 <strong className="text-[#9aa3b5]">NEXT: ...</strong> badge on
                 the overlay and switches automatically after Celebrate.
               </p>
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() =>
+                    void dispatchCommand(
+                      'ladder:on',
+                      'queue_tier',
+                      { autoEscalate: true },
+                      'Auto-Ladder ON: vaults will scale up automatically (Free Likes → 1-Coin → Galaxy → Whale → Interstellar → Lion → TTU).',
+                    )
+                  }
+                  className="rounded-md border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 cursor-pointer disabled:opacity-50"
+                >
+                  📈 Auto-Ladder ON
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() =>
+                    void dispatchCommand(
+                      'ladder:off',
+                      'queue_tier',
+                      { autoEscalate: false },
+                      'Auto-Ladder OFF: vaults will repeat the current tier until you queue another.',
+                    )
+                  }
+                  className="rounded-md border border-[#252a38] bg-[#10131b] hover:border-[#363e52] px-2.5 py-1 text-[11px] font-medium text-[#9aa3b5] hover:text-[#f3f5f9] cursor-pointer disabled:opacity-50"
+                >
+                  Repeat Same Tier
+                </button>
+              </div>
             </div>
 
             <div className="space-y-2">
@@ -674,6 +706,21 @@ export function LiveOpsTab({
 
         {/* 100-Player Rush, Auto-Crowd & Likes Sim Controls */}
         <div className="flex flex-wrap items-center gap-2 border-b border-[#252a38] pb-3.5">
+          <button
+            type="button"
+            disabled={!isSimulatorActive || busyAction !== null}
+            onClick={() =>
+              void dispatchCommand(
+                'sim:start_tier_ladder',
+                'sim_control',
+                { action: 'start_tier_ladder' },
+                '[SIM] Started Full 7-Tier Ladder Test (Free Likes → 1-Coin → Galaxy → Whale → Interstellar → Lion → TTU) with 100 players!',
+              )
+            }
+            className="rounded-lg border border-emerald-500/50 bg-emerald-500/20 hover:bg-emerald-500/30 disabled:cursor-not-allowed disabled:opacity-50 px-3 py-1.5 text-xs font-bold text-emerald-200 transition-colors cursor-pointer"
+          >
+            🚀 Test All 7 Tiers (Ladder)
+          </button>
           <button
             type="button"
             disabled={!isSimulatorActive || busyAction !== null}

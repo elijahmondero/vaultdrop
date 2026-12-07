@@ -27,6 +27,13 @@ const CROWD_HANDLES = [
   '@SilverFern',
 ] as const;
 
+const SIM_GIFTS_SMALL: ReadonlyArray<{ giftId: number; giftName: string; unitCoins: number }> = [
+  { giftId: 5655, giftName: 'Rose', unitCoins: 1 },
+  { giftId: 5879, giftName: 'Doughnut', unitCoins: 30 },
+  { giftId: 5880, giftName: 'Cap', unitCoins: 99 },
+  { giftId: 6064, giftName: 'Hand Heart', unitCoins: 100 },
+];
+
 const SIM_GIFTS: ReadonlyArray<{ giftId: number; giftName: string; unitCoins: number }> = [
   { giftId: 5655, giftName: 'Rose', unitCoins: 1 },
   { giftId: 5879, giftName: 'Doughnut', unitCoins: 30 },
@@ -34,6 +41,14 @@ const SIM_GIFTS: ReadonlyArray<{ giftId: number; giftName: string; unitCoins: nu
   { giftId: 6102, giftName: 'Corgi', unitCoins: 299 },
   { giftId: 6155, giftName: 'Money Gun', unitCoins: 500 },
   { giftId: 6200, giftName: 'Galaxy', unitCoins: 1000 },
+];
+
+const SIM_GIFTS_MEGA: ReadonlyArray<{ giftId: number; giftName: string; unitCoins: number }> = [
+  { giftId: 6064, giftName: 'Hand Heart', unitCoins: 100 },
+  { giftId: 6102, giftName: 'Corgi', unitCoins: 299 },
+  { giftId: 6155, giftName: 'Money Gun', unitCoins: 500 },
+  { giftId: 6200, giftName: 'Galaxy', unitCoins: 1000 },
+  { giftId: 6250, giftName: 'Whale', unitCoins: 2150 },
 ];
 
 /**
@@ -138,20 +153,27 @@ export class SimulatorAdapter implements GiftAdapter {
 
   private fireModeAwareHit(handle: string, giftIndex: number): void {
     let damageMode = 'all_gifts';
+    let targetHp = 2600;
     try {
       const run = this.engine.getActiveRun(true);
       if (run.status === 'celebrate' || run.status === 'completed' || run.status === 'archived') {
         return;
       }
       damageMode = run.tierSnapshot.damageMode ?? 'all_gifts';
+      targetHp = run.targetHp;
     } catch {
       damageMode = 'all_gifts';
     }
 
     if (damageMode === 'likes_only') {
-      const burst = 5 + ((giftIndex * 3) % 10);
+      const burst = 10 + ((giftIndex * 3) % 12);
       this.fireLikes(handle, burst);
       return;
+    }
+
+    // Sprinkle realistic background viewer likes so Free Likes Frenzy stays alive on gift tiers too
+    if (giftIndex % 5 === 0) {
+      this.fireLikes(handle, 30 + ((giftIndex * 7) % 35));
     }
 
     if (damageMode === 'one_coin_only') {
@@ -159,7 +181,13 @@ export class SimulatorAdapter implements GiftAdapter {
       return;
     }
 
-    const gift = SIM_GIFTS[giftIndex % SIM_GIFTS.length];
+    const pool =
+      targetHp <= 6000
+        ? SIM_GIFTS_SMALL
+        : targetHp >= 60000
+          ? SIM_GIFTS_MEGA
+          : SIM_GIFTS;
+    const gift = pool[giftIndex % pool.length];
     this.fireSingleGift(handle, gift.giftName, gift.unitCoins, 1);
   }
 

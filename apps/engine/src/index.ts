@@ -171,6 +171,24 @@ async function main(): Promise<void> {
         simulatorAdapter.startRush100();
         logger.info('system', 'Simulator 100-player rush started');
         return;
+      case 'start_tier_ladder':
+        engine.applyAdminCommand({
+          id: `sim-ladder-start-${Date.now()}`,
+          commandType: 'start_next_vault',
+          payload: { tierId: 'likes_warmup' },
+          status: 'pending',
+          createdAt: new Date().toISOString(),
+        });
+        engine.applyAdminCommand({
+          id: `sim-ladder-on-${Date.now()}`,
+          commandType: 'queue_tier',
+          payload: { autoEscalate: true },
+          status: 'pending',
+          createdAt: new Date().toISOString(),
+        });
+        simulatorAdapter.startRush100();
+        logger.info('system', 'Simulator 7-tier Auto-Ladder + 100-player rush started');
+        return;
       case 'stop_rush_100':
         simulatorAdapter.stopRush100();
         logger.info('system', 'Simulator 100-player rush stopped');

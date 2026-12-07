@@ -1124,4 +1124,74 @@ describe('VaultEngine', () => {
       engine.applyAdminCommand(makeCommand('sim_control', { action: 'start_rush_100' })),
     ).not.toThrow();
   });
+
+  it('auto-escalates through all 7 tiers in sortOrder when autoEscalate is enabled', () => {
+    let nowMs = Date.parse('2026-12-06T12:00:00.000Z');
+    const { repo } = createRepo();
+    const engine = new VaultEngine(
+      repo,
+      ALL_DEFAULT_TIERS,
+      makeSettings({
+        activeTierId: 'likes_warmup',
+        overtimeDurationSec: 5,
+        celebrateDurationSec: 2,
+        autoRolloverNextVault: true,
+      }),
+      { now: () => nowMs, adapterMode: 'simulator', simOvertimeDurationSec: 5 },
+    );
+    engine.hydrate();
+    engine.applyAdminCommand(makeCommand('queue_tier', { autoEscalate: true }));
+
+    const expectedOrder = [
+      'likes_warmup',
+      'rose_trial',
+      'galaxy',
+      'whale',
+      'interstellar',
+      'lion',
+      'ttu',
+    ];
+
+    for (let i = 0; i < expectedOrder.length; i += 1) {
+      const snap = engine.getOverlaySnapshot();
+      expect(snap.tierId).toBe(expectedOrder[i]);
+      if (i + 1 < expectedOrder.length) {
+        expect(snap.queuedTierId).toBe(expectedOrder[i + 1]);
+      } else {
+        expect(snap.queuedTierId).toBeNull();
+      }
+
+      if (snap.damageMode === 'likes_only') {
+        engine.ingestLikes({ handle: '@tapper', count: snap.targetHp, isSimulated: true });
+      } else if (snap.damageMode === 'one_coin_only') {
+        engine.ingestGift(
+          makeGiftInput({
+            unitCoins: 1,
+            deltaCount: snap.targetHp,
+            source: 'simulator',
+            isSimulated: true,
+            occurredAt: new Date(nowMs),
+          }),
+        );
+      } else {
+        engine.ingestGift(
+          makeGiftInput({
+            unitCoins: snap.targetHp,
+            deltaCount: 1,
+            source: 'simulator',
+            isSimulated: true,
+            occurredAt: new Date(nowMs),
+          }),
+        );
+      }
+
+      nowMs += 6_000;
+      engine.tick(nowMs); // overtime -> celebrate
+      nowMs += 3_000;
+      engine.tick(nowMs); // celebrate -> next tier in ladder!
+    }
+
+    // Stays on TTU after reaching the top of the ladder
+    expect(engine.getOverlaySnapshot().tierId).toBe('ttu');
+  });
 });

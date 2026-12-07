@@ -64,6 +64,7 @@ type SlotState = {
   likes: number;
   frenzyLeftSec: number;
   queuedTierId: string | null;
+  autoEscalateTiers: boolean;
   pausedForManualStart: boolean;
   verifiedTicker: Array<{ handle: string; prize: string }>;
   activePhaseHitHistory: ActiveHitEntry[];
@@ -196,6 +197,17 @@ export class VaultEngine extends EventEmitter {
     return this.isSandboxMode() ? this.ensureSandboxSlot() : this.requireHydratedLiveSlot();
   }
 
+  private getNextLadderTier(currentTierId: string): VaultTier | null {
+    const ordered = Object.values(this.tiers)
+      .filter((t) => t.isActive)
+      .sort((a, b) => a.sortOrder - b.sortOrder);
+    const idx = ordered.findIndex((t) => t.id === currentTierId);
+    if (idx < 0 || idx + 1 >= ordered.length) {
+      return null;
+    }
+    return { ...ordered[idx + 1] };
+  }
+
   private resolveTierOrDefault(tierId: string): VaultTier {
     const direct = this.tiers[tierId];
     if (direct) {
@@ -261,6 +273,7 @@ export class VaultEngine extends EventEmitter {
       likes: 0,
       frenzyLeftSec: 0,
       queuedTierId: null,
+      autoEscalateTiers: false,
       pausedForManualStart: false,
       verifiedTicker: [],
       activePhaseHitHistory: [],
@@ -806,6 +819,13 @@ export class VaultEngine extends EventEmitter {
       }
 
       case 'queue_tier': {
+        if (typeof cmd.payload.autoEscalate === 'boolean') {
+          slot.autoEscalateTiers = cmd.payload.autoEscalate;
+          if (cmd.payload.tierId === undefined) {
+            this.emitOverlay({ type: 'snapshot', data: this.buildSnapshotForSlot(slot) });
+            return;
+          }
+        }
         if (cmd.payload.tierId === null || cmd.payload.tierId === '') {
           slot.queuedTierId = null;
           this.emitOverlay({ type: 'snapshot', data: this.buildSnapshotForSlot(slot) });
@@ -966,10 +986,14 @@ export class VaultEngine extends EventEmitter {
       finalBlowGiftName: run.finalBlowGiftName,
       raiders: slot.raiders.map((r) => ({ ...r })),
       verifiedTicker: slot.verifiedTicker.map((item) => ({ ...item })),
-      queuedTierId: slot.queuedTierId,
+      queuedTierId:
+        slot.queuedTierId ??
+        (slot.autoEscalateTiers ? (this.getNextLadderTier(run.tierId)?.id ?? null) : null),
       queuedTierName: slot.queuedTierId
         ? (this.tiers[slot.queuedTierId]?.name ?? slot.queuedTierId)
-        : null,
+        : slot.autoEscalateTiers
+          ? (this.getNextLadderTier(run.tierId)?.name ?? null)
+          : null,
       pausedForManualStart: slot.pausedForManualStart,
     };
   }
@@ -1214,8 +1238,10 @@ export class VaultEngine extends EventEmitter {
   private spawnNextVault(slot: SlotState, nowMs: number): void {
     const prevTierId = this.settings.activeTierId;
     const hadQueuedTier = slot.queuedTierId !== null;
+    const ladderNext =
+      !hadQueuedTier && slot.autoEscalateTiers ? this.getNextLadderTier(slot.run.tierId) : null;
     const defaultTierId = slot.isSimulated ? slot.run.tierId : this.settings.activeTierId;
-    const nextTierId = slot.queuedTierId ?? defaultTierId;
+    const nextTierId = slot.queuedTierId ?? ladderNext?.id ?? defaultTierId;
     const tier = this.resolveTierOrDefault(nextTierId);
     const freshRun = this.buildFreshRun(tier, slot.isSimulated, nowMs);
     this.repo.saveRun(freshRun, !slot.isSimulated);
