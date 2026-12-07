@@ -20,6 +20,7 @@ export interface TikTokLikeClient {
   on(event: 'gift', listener: (payload: any) => void): unknown;
   on(event: 'like', listener: (payload: any) => void): unknown;
   on(event: 'roomUser', listener: (payload: any) => void): unknown;
+  on(event: 'chat', listener: (payload: any) => void): unknown;
   on(event: 'connected', listener: (payload: any) => void): unknown;
   on(event: 'disconnected', listener: (payload: any) => void): unknown;
   on(event: 'error', listener: (payload: any) => void): unknown;
@@ -33,6 +34,7 @@ export interface TikTokConnectorAdapterOptions {
   dedup: StreakDeduplicator;
   logger: JsonlLogger;
   onAlert?: AdapterAlertHandler;
+  onChat?: (handle: string, comment: string) => void;
   connectorFactory?: (username: string) => TikTokLikeClient;
   now?: () => number;
 }
@@ -116,6 +118,7 @@ export class TikTokConnectorAdapter implements GiftAdapter {
   private readonly dedup: StreakDeduplicator;
   private readonly logger: JsonlLogger;
   private readonly onAlert?: AdapterAlertHandler;
+  private readonly onChat?: (handle: string, comment: string) => void;
   private readonly connectorFactory: (username: string) => TikTokLikeClient;
   private readonly now: () => number;
 
@@ -135,6 +138,7 @@ export class TikTokConnectorAdapter implements GiftAdapter {
     this.dedup = options.dedup;
     this.logger = options.logger;
     this.onAlert = options.onAlert;
+    this.onChat = options.onChat;
     this.now = options.now ?? (() => Date.now());
     this.connectorFactory =
       options.connectorFactory ??
@@ -321,6 +325,25 @@ export class TikTokConnectorAdapter implements GiftAdapter {
       if (viewerCount >= 0) {
         this.engine.updateViewerCount(viewerCount, false);
       }
+    });
+
+    client.on('chat', (raw: any) => {
+      if (this.stopped || this.client !== client || !this.onChat) {
+        return;
+      }
+      const comment = asNonEmptyString(raw?.comment);
+      if (!comment) {
+        return;
+      }
+      const user = raw?.user ?? {};
+      const rawHandle =
+        asNonEmptyString(raw?.uniqueId) ||
+        asNonEmptyString(user?.uniqueId) ||
+        asNonEmptyString(user?.displayId) ||
+        asNonEmptyString(raw?.nickname) ||
+        asNonEmptyString(user?.nickname);
+      const fallbackId = asIdString(raw?.userId) || asIdString(user?.id) || 'viewer';
+      this.onChat(formatTikTokHandle(rawHandle, fallbackId), comment);
     });
 
     client.on('streamEnd', () => {

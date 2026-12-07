@@ -110,6 +110,7 @@ export function LiveOpsTab({
     heartbeat?.adapterMode ?? 'tiktok_connector',
   );
   const [simHandle, setSimHandle] = useState('@SimRaider');
+  const [cohostSayText, setCohostSayText] = useState('');
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     type: 'ok' | 'err';
@@ -751,6 +752,94 @@ export function LiveOpsTab({
                 ? '⏸ Pause After This Vault'
                 : '▶ Resume Auto-Rollover'}
             </button>
+          </div>
+
+          {/* AI Co-Host (Gemini + PNGTuber) Control Strip */}
+          <div className="rounded-lg border border-purple-500/30 bg-purple-950/15 px-3.5 py-3 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="space-y-0.5">
+                <div className="text-xs font-semibold text-[#f3f5f9] flex items-center gap-2">
+                  <span>🎙️ AI Co-Host ("Pip" PNGTuber + Gemini Voice)</span>
+                </div>
+                <p className="text-[11px] text-[#9aa3b5]">
+                  Cheerful playful hype commentary + lip-synced mascot with anti-troll safety filtering.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() =>
+                    void dispatchCommand(
+                      'cohost:on',
+                      'cohost_control',
+                      { enabled: true },
+                      'AI Co-Host ("Pip") enabled on OBS overlay.',
+                    )
+                  }
+                  className="rounded-md border border-purple-500/45 bg-purple-500/20 hover:bg-purple-500/30 px-2.5 py-1 text-[11px] font-semibold text-purple-200 cursor-pointer disabled:opacity-50"
+                >
+                  🎙️ Co-Host ON
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() =>
+                    void dispatchCommand(
+                      'cohost:off',
+                      'cohost_control',
+                      { enabled: false },
+                      'AI Co-Host hidden & muted.',
+                    )
+                  }
+                  className="rounded-md border border-[#252a38] bg-[#10131b] hover:border-[#363e52] px-2.5 py-1 text-[11px] font-medium text-[#9aa3b5] cursor-pointer disabled:opacity-50"
+                >
+                  🔇 Mute / Hide
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() =>
+                    void dispatchCommand(
+                      'cohost:test',
+                      'cohost_control',
+                      { enabled: true, action: 'test_hype' },
+                      'Triggered AI Co-Host test hype shoutout!',
+                    )
+                  }
+                  className="rounded-md border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 px-2.5 py-1 text-[11px] font-semibold text-amber-200 cursor-pointer disabled:opacity-50"
+                >
+                  ✨ Test Hype Line
+                </button>
+              </div>
+            </div>
+
+            <div className="flex gap-2">
+              <input
+                type="text"
+                value={cohostSayText}
+                onChange={(e) => setCohostSayText(e.target.value)}
+                placeholder="Type a custom announcement for Pip to speak live..."
+                className="flex-1 rounded-lg border border-[#252a38] bg-[#10131b] px-3 py-1.5 text-xs text-[#f3f5f9] focus:border-purple-500 focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={busyAction !== null || !cohostSayText.trim()}
+                onClick={() => {
+                  const text = cohostSayText.trim();
+                  setCohostSayText('');
+                  void dispatchCommand(
+                    'cohost:say',
+                    'cohost_control',
+                    { enabled: true, action: 'say', text, mood: 'hype' },
+                    `AI Co-Host speaking: "${text}"`,
+                  );
+                }}
+                className="rounded-lg bg-purple-600 hover:bg-purple-500 px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
+              >
+                Speak
+              </button>
+            </div>
           </div>
 
           {/* Vault Actions */}

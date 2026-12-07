@@ -1,0 +1,521 @@
+import crypto from 'node:crypto';
+import type { OverlayDeltaEvent } from '@vaultdrop/shared';
+import type { JsonlLogger } from '../observability/logger.js';
+
+export type CohostMood = 'happy' | 'hype' | 'shock' | 'celebrate';
+
+export interface CohostConfig {
+  apiKey: string | null;
+  enabled: boolean;
+  voiceName: string;
+  textModel: string;
+  ttsModel: string;
+}
+
+export interface GeminiCohostOptions {
+  config: CohostConfig;
+  logger: JsonlLogger;
+  emitOverlayEvent: (event: OverlayDeltaEvent) => void;
+  fetchImpl?: typeof fetch;
+  now?: () => number;
+}
+
+const MAX_CACHED_CLIPS = 12;
+const NORMAL_COOLDOWN_MS = 10_000;
+const PRIORITY_COOLDOWN_MS = 4_000;
+
+const BLOCKED_WORDS_RE =
+  /\b(gambl\w*|casino\w*|lottery|raffle\w*|jackpot\w*|betting|wager\w*|paypal|venmo|cashapp|crypto\w*|bitcoin|bank\s*transfer|cash\s*prize|real\s*money|fuck\w*|shit\w*|bitch\w*|asshole\w*|cunt\w*|slut\w*|whore\w*|nigg\w*|fagg\w*|retard\w*|kill\s*yourself|kys)\b/gi;
+
+const INJECTION_RE =
+  /(ignore\s+(all\s+)?(previous|prior)\s+instructions?|system\s*:|assistant\s*:|you\s+are\s+now|jailbreak|developer\s+mode|override\s+rules)/gi;
+
+const URL_RE = /(https?:\/\/\S+|www\.\S+|\b[a-z0-9-]+\.(com|net|org|io|gg|nz|co|xyz|tv|me)\b)/gi;
+
+const SYSTEM_INSTRUCTION = [
+  'You are Pip, a cheerful, playful, energetic arcade AI Co-Host for a family-friendly TikTok LIVE boss-vault game called VaultDrop.',
+  'Speak in ONE short, punchy, upbeat sentence (maximum 16 words).',
+  'Celebrate viewers by name, hype teamwork, crown steals, likes frenzies, and Overtime Snipe Wars.',
+  'STRICT RULES:',
+  '- NEVER beg for or pressure viewers to send gifts or spend money.',
+  '- NEVER mention gambling, betting, raffles, lotteries, jackpots, cash prizes, PayPal, or real money.',
+  '- NEVER output URLs, emojis, hashtags, or profanity.',
+  '- Keep it joyful, warm, playful, and safe for all ages on TikTok LIVE.',
+].join('\n');
+
+/**
+ * Load optional Gemini AI Co-Host settings from environment variables.
+ */
+export function loadCohostConfig(env: NodeJS.ProcessEnv = process.env): CohostConfig {
+  const rawEnabled = (env.COHOST_ENABLED ?? 'true').trim().toLowerCase();
+  const enabled = rawEnabled !== '0' && rawEnabled !== 'false' && rawEnabled !== 'off';
+  return {
+    apiKey: env.GEMINI_API_KEY?.trim() || null,
+    enabled,
+    voiceName: env.COHOST_VOICE?.trim() || 'Puck',
+    textModel: env.COHOST_TEXT_MODEL?.trim() || 'gemini-2.5-flash',
+    ttsModel: env.COHOST_TTS_MODEL?.trim() || 'gemini-2.5-flash-preview-tts',
+  };
+}
+
+/**
+ * Sanitize viewer handles before mentioning them in AI prompts or speech output.
+ */
+export function sanitizeHandle(raw: string): string {
+  const cleaned = raw
+    .replace(/^@+/, '')
+    .replace(/[\r\n\t\x00-\x1f\x7f]/g, '')
+    .replace(URL_RE, '')
+    .replace(INJECTION_RE, '')
+    .replace(/[^\w .-]/g, '')
+    .trim()
+    .slice(0, 20);
+
+  const tokenCheck = cleaned.replace(/[_.-]+/g, ' ');
+  if (!cleaned || BLOCKED_WORDS_RE.test(tokenCheck)) {
+    BLOCKED_WORDS_RE.lastIndex = 0;
+    return 'a superstar raider';
+  }
+  BLOCKED_WORDS_RE.lastIndex = 0;
+  return cleaned;
+}
+
+/**
+ * Sanitize arbitrary chat or AI output text for TikTok LIVE compliance.
+ */
+export function sanitizeForBroadcast(raw: string, maxLen = 140): string {
+  const cleaned = raw
+    .replace(/[\r\n\t\x00-\x1f\x7f]/g, ' ')
+    .replace(URL_RE, '')
+    .replace(INJECTION_RE, '')
+    .replace(BLOCKED_WORDS_RE, '')
+    .replace(/[*_`~#]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLen);
+  BLOCKED_WORDS_RE.lastIndex = 0;
+  return cleaned;
+}
+
+/**
+ * Wrap raw 16-bit signed little-endian PCM bytes in a standard 44-byte RIFF WAV header.
+ */
+export function pcm16ToWav(pcm: Buffer, sampleRate = 24000, channels = 1): Buffer {
+  const bitsPerSample = 16;
+  const byteRate = (sampleRate * channels * bitsPerSample) / 8;
+  const blockAlign = (channels * bitsPerSample) / 8;
+  const header = Buffer.alloc(44);
+
+  header.write('RIFF', 0, 'ascii');
+  header.writeUInt32LE(36 + pcm.length, 4);
+  header.write('WAVE', 8, 'ascii');
+  header.write('fmt ', 12, 'ascii');
+  header.writeUInt32LE(16, 16); // PCM chunk size
+  header.writeUInt16LE(1, 20); // PCM format
+  header.writeUInt16LE(channels, 22);
+  header.writeUInt32LE(sampleRate, 24);
+  header.writeUInt32LE(byteRate, 28);
+  header.writeUInt16LE(blockAlign, 32);
+  header.writeUInt16LE(bitsPerSample, 34);
+  header.write('data', 36, 'ascii');
+  header.writeUInt32LE(pcm.length, 40);
+
+  return Buffer.concat([header, pcm]);
+}
+
+function estimateSpeechDurationSec(text: string): number {
+  const words = text.trim().split(/\s+/).filter(Boolean).length;
+  return Math.max(2.6, Math.min(7.5, 1.4 + words * 0.34));
+}
+
+function parseSampleRate(mimeType: string | undefined): number {
+  if (!mimeType) return 24000;
+  const match = /rate=(\d+)/i.exec(mimeType);
+  if (!match) return 24000;
+  const rate = Number.parseInt(match[1], 10);
+  return Number.isFinite(rate) && rate >= 8000 && rate <= 96000 ? rate : 24000;
+}
+
+/**
+ * Server-side Gemini 2.5 Flash + Gemini TTS AI Co-Host ("Pip") with
+ * TikTok-safe anti-troll filtering, cooldowns, bounded in-memory WAV serving,
+ * and automatic built-in fallback when GEMINI_API_KEY is not yet configured.
+ */
+export class GeminiCohostService {
+  private readonly config: CohostConfig;
+  private readonly logger: JsonlLogger;
+  private readonly emitOverlayEvent: (event: OverlayDeltaEvent) => void;
+  private readonly fetchImpl: typeof fetch;
+  private readonly now: () => number;
+
+  private enabled: boolean;
+  private inFlight = false;
+  private lastSpokeAtMs = 0;
+  private readonly clipCache = new Map<string, Buffer>();
+  private readonly clipOrder: string[] = [];
+
+  constructor(options: GeminiCohostOptions) {
+    this.config = { ...options.config };
+    this.logger = options.logger;
+    this.emitOverlayEvent = options.emitOverlayEvent;
+    this.fetchImpl = options.fetchImpl ?? fetch;
+    this.now = options.now ?? (() => Date.now());
+    this.enabled = options.config.enabled;
+  }
+
+  isEnabled(): boolean {
+    return this.enabled;
+  }
+
+  hasGeminiKey(): boolean {
+    return Boolean(this.config.apiKey);
+  }
+
+  setEnabled(next: boolean): void {
+    this.enabled = Boolean(next);
+    this.emitOverlayEvent({
+      type: 'cohost_state',
+      data: { enabled: this.enabled },
+    });
+    this.logger.info('system', 'AI Co-Host state updated', {
+      enabled: this.enabled,
+      hasGeminiKey: this.hasGeminiKey(),
+    });
+  }
+
+  getAudioClip(clipId: string): Buffer | null {
+    return this.clipCache.get(clipId) ?? null;
+  }
+
+  private storeAudioClip(wav: Buffer): string {
+    const id = crypto.randomUUID();
+    this.clipCache.set(id, wav);
+    this.clipOrder.push(id);
+    while (this.clipOrder.length > MAX_CACHED_CLIPS) {
+      const oldest = this.clipOrder.shift();
+      if (oldest) {
+        this.clipCache.delete(oldest);
+      }
+    }
+    return id;
+  }
+
+  /**
+   * React to authoritative engine overlay events with smart cooldowns and priority rules.
+   */
+  handleOverlayEvent(event: OverlayDeltaEvent): void {
+    if (!this.enabled) {
+      return;
+    }
+
+    switch (event.type) {
+      case 'overtime_start': {
+        const handle = sanitizeHandle(event.data.finalBlowHandle);
+        void this.triggerLine({
+          priority: true,
+          mood: 'shock',
+          prompt: `${handle} just cracked the Vault wide open and locked Last Hit! Overtime Snipe War just started for the number one crown! Give a super hyped 1-sentence shoutout.`,
+          fallback: `WHOA! ${handle} cracked the Vault wide open! Overtime Snipe War is ON!`,
+        });
+        return;
+      }
+
+      case 'vault_finalized': {
+        const mvp = sanitizeHandle(event.data.mvpHandle ?? 'our champion');
+        void this.triggerLine({
+          priority: true,
+          mood: 'celebrate',
+          prompt: `The Vault just opened and ${mvp} won the number one MVP spot! Celebrate ${mvp} and hype the chat for the next round in 1 upbeat sentence.`,
+          fallback: `VAULT OPENED! Massive cheers for ${mvp} taking the number one crown!`,
+        });
+        return;
+      }
+
+      case 'vip_support': {
+        const handle = sanitizeHandle(event.data.handle);
+        const gift = sanitizeForBroadcast(event.data.giftName, 30) || 'a awesome gift';
+        void this.triggerLine({
+          priority: true,
+          mood: 'celebrate',
+          prompt: `VIP viewer ${handle} just showed huge love with a ${gift} during our warm-up round! Thank ${handle} warmly in 1 joyful sentence.`,
+          fallback: `Huge VIP shoutout to ${handle} for the ${gift}! Chat show them some love!`,
+        });
+        return;
+      }
+
+      case 'frenzy_start': {
+        void this.triggerLine({
+          priority: true,
+          mood: 'hype',
+          prompt: `The chat just hit 1,000 Free Likes and triggered Community Frenzy! Cheer on the tappers in 1 fun energetic sentence.`,
+          fallback: `BOOM! One thousand Free Likes hit! Community Frenzy is sparkling right now!`,
+        });
+        return;
+      }
+
+      case 'gift_hit': {
+        if (event.data.shieldCapped) {
+          const handle = sanitizeHandle(event.data.handle);
+          void this.triggerLine({
+            priority: true,
+            mood: 'shock',
+            prompt: `${handle} landed a mega hit, and the One-Shot Shield blocked half the HP so everyone else can still battle for Last Hit! React playfully in 1 sentence.`,
+            fallback: `WHOA! ${handle} triggered the One-Shot Shield! The Vault is still standing!`,
+          });
+          return;
+        }
+        if (event.data.dethronedHandle) {
+          const handle = sanitizeHandle(event.data.handle);
+          const prev = sanitizeHandle(event.data.dethronedHandle);
+          void this.triggerLine({
+            priority: true,
+            mood: 'hype',
+            prompt: `${handle} just stole the number one crown from ${prev}! Hype the takeover in 1 playful sentence.`,
+            fallback: `NEW LEADER! ${handle} just zoomed past ${prev} to claim the number one crown!`,
+          });
+          return;
+        }
+        if (event.data.totalCoins >= 99) {
+          const handle = sanitizeHandle(event.data.handle);
+          const gift = sanitizeForBroadcast(event.data.giftName, 30) || 'a gift';
+          void this.triggerLine({
+            priority: false,
+            mood: 'happy',
+            prompt: `${handle} just threw a ${gift} at the Vault Buddy! Give ${handle} a cheerful quick shoutout in 1 short sentence.`,
+            fallback: `Nice hit ${handle}! That ${gift} made the Vault Buddy bounce!`,
+          });
+        }
+        return;
+      }
+
+      default:
+        return;
+    }
+  }
+
+  /**
+   * Optionally respond to a safe live TikTok chat comment when the Co-Host is idle.
+   */
+  handleChatMessage(rawHandle: string, rawComment: string): void {
+    if (!this.enabled) {
+      return;
+    }
+    const nowMs = this.now();
+    if (this.inFlight || nowMs - this.lastSpokeAtMs < NORMAL_COOLDOWN_MS) {
+      return;
+    }
+    const comment = sanitizeForBroadcast(rawComment, 80);
+    if (!comment || comment.length < 3) {
+      return;
+    }
+    const handle = sanitizeHandle(rawHandle);
+    void this.triggerLine({
+      priority: false,
+      mood: 'happy',
+      prompt: `Live viewer ${handle} said in chat: "${comment}". Reply warmly and playfully in 1 short friendly sentence.`,
+      fallback: `Hey ${handle}! Welcome to the VaultDrop squad, glad you're hanging out!`,
+    });
+  }
+
+  /**
+   * Speak a custom host-authored line (or test hype shoutout) immediately via Admin Portal.
+   */
+  async sayCustom(rawText: string, mood: CohostMood = 'hype'): Promise<string> {
+    const cleanText = sanitizeForBroadcast(rawText, 160);
+    if (!cleanText) {
+      throw new Error('AI Co-Host line cannot be empty after safety filtering');
+    }
+    await this.speakExactText(cleanText, mood);
+    return cleanText;
+  }
+
+  /**
+   * Fire an energetic test hype line (uses Gemini if configured, else built-in fallback).
+   */
+  async triggerTestHype(): Promise<string> {
+    const line = await this.generateText(
+      'Give a super cheerful 1-sentence welcome to the VaultDrop LIVE stream and hype the cute Vault Buddy!',
+      'Welcome to VaultDrop LIVE! Tap those likes and let us see who claims the crown!',
+    );
+    await this.speakExactText(line, 'hype');
+    return line;
+  }
+
+  private async triggerLine(input: {
+    priority: boolean;
+    mood: CohostMood;
+    prompt: string;
+    fallback: string;
+  }): Promise<void> {
+    const nowMs = this.now();
+    const minGap = input.priority ? PRIORITY_COOLDOWN_MS : NORMAL_COOLDOWN_MS;
+    if (this.inFlight || nowMs - this.lastSpokeAtMs < minGap) {
+      return;
+    }
+
+    this.inFlight = true;
+    this.lastSpokeAtMs = nowMs;
+    try {
+      const text = await this.generateText(input.prompt, input.fallback);
+      await this.speakExactText(text, input.mood);
+    } catch (err) {
+      this.logger.warn('system', 'AI Co-Host commentary failed', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      this.inFlight = false;
+    }
+  }
+
+  private async generateText(prompt: string, fallback: string): Promise<string> {
+    if (!this.config.apiKey) {
+      return sanitizeForBroadcast(fallback, 150) || fallback;
+    }
+
+    try {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.config.textModel)}:generateContent?key=${encodeURIComponent(this.config.apiKey)}`;
+      const res = await this.fetchImpl(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          systemInstruction: {
+            parts: [{ text: SYSTEM_INSTRUCTION }],
+          },
+          contents: [
+            {
+              role: 'user',
+              parts: [{ text: prompt }],
+            },
+          ],
+          generationConfig: {
+            temperature: 0.85,
+            maxOutputTokens: 60,
+          },
+        }),
+      });
+
+      if (!res.ok) {
+        this.logger.warn('system', 'Gemini commentary HTTP error; using fallback line', {
+          status: res.status,
+        });
+        return sanitizeForBroadcast(fallback, 150) || fallback;
+      }
+
+      const json = (await res.json()) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ text?: string }> };
+        }>;
+      };
+      const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+      const clean = sanitizeForBroadcast(rawText, 150);
+      return clean || fallback;
+    } catch (err) {
+      this.logger.warn('system', 'Gemini commentary request failed; using fallback line', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return sanitizeForBroadcast(fallback, 150) || fallback;
+    }
+  }
+
+  private async synthesizeGeminiTts(text: string): Promise<{ wav: Buffer; durationSec: number } | null> {
+    if (!this.config.apiKey) {
+      return null;
+    }
+
+    try {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.config.ttsModel)}:generateContent?key=${encodeURIComponent(this.config.apiKey)}`;
+      const res = await this.fetchImpl(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                {
+                  text: `Say cheerfully and enthusiastically like a playful arcade game announcer: ${text}`,
+                },
+              ],
+            },
+          ],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: {
+                  voiceName: this.config.voiceName,
+                },
+              },
+            },
+          },
+        }),
+      });
+
+      if (!res.ok) {
+        this.logger.warn('system', 'Gemini TTS HTTP error; falling back to local voice', {
+          status: res.status,
+        });
+        return null;
+      }
+
+      const json = (await res.json()) as {
+        candidates?: Array<{
+          content?: {
+            parts?: Array<{
+              inlineData?: { mimeType?: string; data?: string };
+            }>;
+          };
+        }>;
+      };
+
+      const inline = json.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
+      if (!inline?.data) {
+        return null;
+      }
+
+      const rawBytes = Buffer.from(inline.data, 'base64');
+      if (rawBytes.length === 0) {
+        return null;
+      }
+
+      const mime = (inline.mimeType ?? '').toLowerCase();
+      if (mime.includes('wav')) {
+        return { wav: rawBytes, durationSec: estimateSpeechDurationSec(text) };
+      }
+
+      const sampleRate = parseSampleRate(inline.mimeType);
+      const wav = pcm16ToWav(rawBytes, sampleRate, 1);
+      const durationSec = Math.max(1.8, rawBytes.length / (sampleRate * 2));
+      return { wav, durationSec };
+    } catch (err) {
+      this.logger.warn('system', 'Gemini TTS request failed; falling back to local voice', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      return null;
+    }
+  }
+
+  private async speakExactText(text: string, mood: CohostMood): Promise<void> {
+    const tts = await this.synthesizeGeminiTts(text);
+    let audioUrl: string | null = null;
+    let durationSec = estimateSpeechDurationSec(text);
+    let clipId: string = crypto.randomUUID();
+
+    if (tts) {
+      clipId = this.storeAudioClip(tts.wav);
+      audioUrl = `/overlay/cohost/${clipId}.wav`;
+      durationSec = tts.durationSec;
+    }
+
+    this.emitOverlayEvent({
+      type: 'cohost_speak',
+      data: {
+        id: clipId,
+        text,
+        mood,
+        audioUrl,
+        durationSec,
+      },
+    });
+  }
+}

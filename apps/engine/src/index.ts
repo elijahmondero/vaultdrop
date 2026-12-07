@@ -21,6 +21,11 @@ import { SimulatorAdapter } from './adapters/simulator.js';
 import type { GiftAdapter } from './adapters/types.js';
 import { createSupabaseTransport, SupabaseSyncWorker } from './sync/worker.js';
 import { createLocalOverlayServer, type HealthPayload } from './server/httpServer.js';
+import {
+  GeminiCohostService,
+  loadCohostConfig,
+  type CohostMood,
+} from './cohost/geminiCohost.js';
 
 const TICK_INTERVAL_MS = 250;
 const DEDUP_PRUNE_INTERVAL_MS = 30_000;
@@ -63,12 +68,23 @@ async function main(): Promise<void> {
     }
   };
 
+  const cohostConfig = loadCohostConfig(process.env);
+  engine.setCohostEnabled(cohostConfig.enabled);
+  const cohost = new GeminiCohostService({
+    config: cohostConfig,
+    logger,
+    emitOverlayEvent: (ev) => engine.emitExternalOverlayEvent(ev),
+  });
+
   engine.on('overlay_event', (event: OverlayDeltaEvent) => {
     if (event.type === 'gift_hit') {
       const nowMs = Date.now();
       recentGiftTimestamps.push(nowMs);
       pruneGiftWindow(nowMs);
       lastGiftAtIso = new Date(nowMs).toISOString();
+    }
+    if (event.type !== 'cohost_speak' && event.type !== 'cohost_state') {
+      cohost.handleOverlayEvent(event);
     }
   });
 
@@ -98,6 +114,7 @@ async function main(): Promise<void> {
       dedup,
       logger,
       onAlert: createAlertForwarder('tiktok_connector'),
+      onChat: (handle, comment) => cohost.handleChatMessage(handle, comment),
     }),
     tikfinity: new TikFinityAdapter({
       wsUrl: config.tikfinityWsUrl,
@@ -106,6 +123,7 @@ async function main(): Promise<void> {
       dedup,
       logger,
       onAlert: createAlertForwarder('tikfinity'),
+      onChat: (handle, comment) => cohost.handleChatMessage(handle, comment),
     }),
     simulator: simulatorAdapter,
   };
@@ -243,6 +261,29 @@ async function main(): Promise<void> {
     }
   };
 
+  const handleCohostControl = async (payload: Record<string, unknown>): Promise<void> => {
+    if (typeof payload.enabled === 'boolean') {
+      cohost.setEnabled(payload.enabled);
+    }
+    const action = typeof payload.action === 'string' ? payload.action : '';
+    if (action === 'test_hype') {
+      await cohost.triggerTestHype();
+      return;
+    }
+    if (action === 'say') {
+      const text = typeof payload.text === 'string' ? payload.text : '';
+      const mood = (
+        payload.mood === 'happy' ||
+        payload.mood === 'hype' ||
+        payload.mood === 'shock' ||
+        payload.mood === 'celebrate'
+          ? payload.mood
+          : 'hype'
+      ) as CohostMood;
+      await cohost.sayCustom(text, mood);
+    }
+  };
+
   syncWorker = new SupabaseSyncWorker({
     repo,
     engine,
@@ -255,6 +296,7 @@ async function main(): Promise<void> {
     getLastGiftAt: () => lastGiftAtIso,
     onSwitchAdapter: handleSwitchAdapter,
     onSimControl: handleSimControl,
+    onCohostControl: handleCohostControl,
   });
 
   const server = createLocalOverlayServer({
@@ -263,6 +305,7 @@ async function main(): Promise<void> {
     host: config.host,
     port: config.port,
     logger,
+    getCohostAudioClip: (clipId) => cohost.getAudioClip(clipId),
     getHealth: (): HealthPayload => {
       const run = engine.getActiveRun();
       return {

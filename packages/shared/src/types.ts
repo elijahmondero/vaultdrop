@@ -37,7 +37,8 @@ export type AdminCommandType =
   | 'switch_adapter'
   | 'simulate_gift'
   | 'sim_control'
-  | 'set_run_mode';
+  | 'set_run_mode'
+  | 'cohost_control';
 
 export interface VaultTier {
   id: string;
@@ -211,6 +212,7 @@ export interface OverlaySnapshot {
   tierScalingMode?: TierScalingMode;
   viewerCount?: number | null;
   oneShotShield?: boolean;
+  cohostEnabled?: boolean;
   pausedForManualStart: boolean;
 }
 
@@ -270,7 +272,23 @@ export type OverlayDeltaEvent =
     }
   | { type: 'skin_changed'; data: { skin: SkinKey } }
   | { type: 'verified_drop'; data: { handle: string; prize: string } }
-  | { type: 'vault_reset'; data: { snapshot: OverlaySnapshot } };
+  | { type: 'vault_reset'; data: { snapshot: OverlaySnapshot } }
+  | {
+      type: 'cohost_speak';
+      data: {
+        id: string;
+        text: string;
+        mood: 'happy' | 'hype' | 'shock' | 'celebrate';
+        audioUrl: string | null;
+        durationSec: number;
+      };
+    }
+  | {
+      type: 'cohost_state';
+      data: {
+        enabled: boolean;
+      };
+    };
 
 export interface VaultEconomics {
   totalCoins: number;

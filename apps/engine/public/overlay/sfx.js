@@ -67,6 +67,13 @@
   let customBgmEl = null;
   let customBgmTrackKey = null;
 
+  // AI Co-Host voice playback + real-time amplitude lip-sync state
+  let cohostAudioEl = null;
+  let cohostAnalyser = null;
+  let cohostTimeDomain = null;
+  let cohostSpeakingUntilMs = 0;
+  let cohostUsingFallbackSpeech = false;
+
   // Cooldown timestamps per SFX type (ms) so 100-player rushes sound crisp, never harsh
   const lastSfxAt = Object.create(null);
   const SFX_COOLDOWN_MS = {
@@ -702,11 +709,123 @@
     window.addEventListener('keydown', onFirstGesture, { passive: true });
   }
 
+  function getCohostTalkLevel() {
+    const nowMs = Date.now();
+    if (cohostAnalyser && cohostTimeDomain && cohostAudioEl && !cohostAudioEl.paused && !cohostAudioEl.ended) {
+      try {
+        cohostAnalyser.getByteTimeDomainData(cohostTimeDomain);
+        let sumSq = 0;
+        for (let i = 0; i < cohostTimeDomain.length; i += 1) {
+          const norm = (cohostTimeDomain[i] - 128) / 128;
+          sumSq += norm * norm;
+        }
+        const rms = Math.sqrt(sumSq / cohostTimeDomain.length);
+        return Math.min(1, rms * 5.2);
+      } catch (_) {
+        // Fallback below
+      }
+    }
+    if (nowMs < cohostSpeakingUntilMs) {
+      // Smooth organic syllable bounce for speechSynthesis fallback or muted preview
+      const t = nowMs / 1000;
+      const wave = Math.abs(Math.sin(t * 14.5)) * 0.72 + Math.abs(Math.sin(t * 23.1)) * 0.28;
+      return cohostUsingFallbackSpeech ? wave : wave * 0.85;
+    }
+    return 0;
+  }
+
+  function speakCohost(payload) {
+    if (!payload || typeof payload !== 'object') return;
+    const durationSec = Math.max(2.0, Number(payload.durationSec) || 3.5);
+    const nowMs = Date.now();
+    cohostSpeakingUntilMs = nowMs + durationSec * 1000;
+    cohostUsingFallbackSpeech = false;
+
+    if (mutedAll) {
+      return;
+    }
+
+    duckBgm(durationSec + 0.5);
+
+    if (cohostAudioEl) {
+      try {
+        cohostAudioEl.pause();
+      } catch (_) {
+        // Ignore
+      }
+      cohostAudioEl = null;
+      cohostAnalyser = null;
+    }
+
+    if (typeof payload.audioUrl === 'string' && payload.audioUrl.startsWith('/overlay/cohost/')) {
+      try {
+        const el = new Audio(payload.audioUrl);
+        el.volume = Math.max(0, Math.min(1, masterVol * 0.95));
+        const ctx = ensureAudioContext();
+        if (ctx && typeof ctx.createMediaElementSource === 'function' && typeof ctx.createAnalyser === 'function') {
+          try {
+            const src = ctx.createMediaElementSource(el);
+            const analyser = ctx.createAnalyser();
+            analyser.fftSize = 256;
+            src.connect(analyser);
+            analyser.connect(ctx.destination);
+            cohostAnalyser = analyser;
+            cohostTimeDomain = new Uint8Array(analyser.fftSize);
+          } catch (_) {
+            // If analyser attachment fails, audio element still plays normally
+          }
+        }
+        el.addEventListener('ended', () => {
+          cohostSpeakingUntilMs = 0;
+        });
+        cohostAudioEl = el;
+        el.play().catch(() => {});
+        return;
+      } catch (_) {
+        // Fall through to speechSynthesis fallback
+      }
+    }
+
+    // Free browser speechSynthesis fallback when GEMINI_API_KEY is not yet configured
+    if (
+      sfxEnabled &&
+      typeof window.speechSynthesis !== 'undefined' &&
+      typeof window.SpeechSynthesisUtterance === 'function' &&
+      typeof payload.text === 'string' &&
+      payload.text.trim()
+    ) {
+      try {
+        window.speechSynthesis.cancel();
+        const utter = new window.SpeechSynthesisUtterance(payload.text.trim());
+        utter.rate = 1.08;
+        utter.pitch = 1.16;
+        utter.volume = Math.max(0, Math.min(1, masterVol * 0.92));
+        const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
+        const preferred = voices.find(
+          (v) => /en/i.test(v.lang) && /aria|jenny|zira|google|natural|samantha/i.test(v.name),
+        );
+        if (preferred) {
+          utter.voice = preferred;
+        }
+        cohostUsingFallbackSpeech = true;
+        utter.onend = () => {
+          cohostSpeakingUntilMs = 0;
+          cohostUsingFallbackSpeech = false;
+        };
+        window.speechSynthesis.speak(utter);
+      } catch (_) {
+        // Visual speech bubble + bouncy mascot still animate cleanly
+      }
+    }
+  }
+
   window.VaultOverlaySfx = {
     playSfx,
     setContext,
     unlockAudio,
     needsUserGesture,
+    speakCohost,
+    getCohostTalkLevel,
     isEnabled: () => sfxEnabled,
     isBgmEnabled: () => bgmEnabled,
   };

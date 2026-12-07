@@ -27,6 +27,7 @@ export interface LocalOverlayServerOptions {
   host?: '127.0.0.1';
   port: number;
   logger?: JsonlLogger;
+  getCohostAudioClip?: (clipId: string) => Buffer | null;
 }
 
 export interface LocalOverlayServer {
@@ -45,6 +46,14 @@ const AUDIO_CONTENT_TYPES: Readonly<Record<string, string>> = {
 };
 
 const SAFE_AUDIO_FILENAME = /^[a-zA-Z0-9_-]+\.(mp3|ogg|wav|m4a)$/i;
+const SAFE_COHOST_WAV_FILENAME = /^([a-f0-9-]+)\.wav$/i;
+const SAFE_COHOST_ART_FILENAME = /^cohost-(idle|talk|hype)\.(png|webp|gif)$/i;
+
+const IMAGE_CONTENT_TYPES: Readonly<Record<string, string>> = {
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+};
 
 const OVERLAY_ASSETS: ReadonlyMap<string, { file: string; contentType: string }> = new Map([
   ['/overlay', { file: 'index.html', contentType: 'text/html; charset=utf-8' }],
@@ -87,7 +96,7 @@ export function createLocalOverlayServer(options: LocalOverlayServerOptions): Lo
     throw new Error(`Overlay server must bind strictly to 127.0.0.1, got: ${String(requestedHost)}`);
   }
 
-  const { engine, getHealth, port, logger } = options;
+  const { engine, getHealth, port, logger, getCohostAudioClip } = options;
   const resolvedOverlayDir = path.resolve(options.overlayDir);
 
   let started = false;
@@ -184,6 +193,75 @@ export function createLocalOverlayServer(options: LocalOverlayServerOptions): Lo
         res.setHeader('Cache-Control', 'no-store');
         res.end(JSON.stringify({ ok: false }));
       }
+      return;
+    }
+
+    if (pathname === '/overlay/cohost-manifest.js') {
+      const cohostDir = path.resolve(resolvedOverlayDir, 'cohost');
+      let files: string[] = [];
+      try {
+        const entries = await fs.readdir(cohostDir);
+        files = entries.filter((name) => SAFE_COHOST_ART_FILENAME.test(name)).sort();
+      } catch {
+        files = [];
+      }
+      const scriptBody = `window.VaultOverlayCohostFiles = ${JSON.stringify(files)};\n`;
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.end(req.method === 'HEAD' ? undefined : scriptBody);
+      return;
+    }
+
+    if (pathname.startsWith('/overlay/cohost-art/')) {
+      const filename = pathname.slice('/overlay/cohost-art/'.length);
+      if (!SAFE_COHOST_ART_FILENAME.test(filename)) {
+        writeNotFound(res);
+        return;
+      }
+      const ext = path.extname(filename).toLowerCase();
+      const contentType = IMAGE_CONTENT_TYPES[ext];
+      if (!contentType) {
+        writeNotFound(res);
+        return;
+      }
+      const cohostDir = path.resolve(resolvedOverlayDir, 'cohost');
+      const filePath = path.resolve(cohostDir, filename);
+      if (!filePath.startsWith(cohostDir + path.sep)) {
+        writeNotFound(res);
+        return;
+      }
+      try {
+        const content = await fs.readFile(filePath);
+        res.statusCode = 200;
+        res.setHeader('Content-Type', contentType);
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.end(req.method === 'HEAD' ? undefined : content);
+      } catch {
+        writeNotFound(res);
+      }
+      return;
+    }
+
+    if (pathname.startsWith('/overlay/cohost/')) {
+      const filename = pathname.slice('/overlay/cohost/'.length);
+      const match = SAFE_COHOST_WAV_FILENAME.exec(filename);
+      if (!match || !getCohostAudioClip) {
+        writeNotFound(res);
+        return;
+      }
+      const wav = getCohostAudioClip(match[1]);
+      if (!wav) {
+        writeNotFound(res);
+        return;
+      }
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'audio/wav');
+      res.setHeader('Cache-Control', 'no-store');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.end(req.method === 'HEAD' ? undefined : wav);
       return;
     }
 

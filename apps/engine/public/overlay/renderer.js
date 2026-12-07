@@ -193,6 +193,8 @@
     finalBlowHandle: null,
     queuedTierName: null,
     oneShotShield: false,
+    cohostEnabled: true,
+    cohostBubble: null,
     pausedForManualStart: false,
     players: new Map(),
     sortedPlayers: [],
@@ -358,6 +360,9 @@
     state.finalBlowHandle = snap.finalBlowHandle ? cleanHandle(snap.finalBlowHandle) : null;
     state.queuedTierName = snap.queuedTierName ? String(snap.queuedTierName) : null;
     state.oneShotShield = Boolean(snap.oneShotShield);
+    if (typeof snap.cohostEnabled === 'boolean') {
+      state.cohostEnabled = snap.cohostEnabled;
+    }
     state.pausedForManualStart = Boolean(snap.pausedForManualStart);
     state.verifiedTicker = Array.isArray(snap.verifiedTicker)
       ? snap.verifiedTicker.slice(0, MAX_VERIFIED_TICKER)
@@ -686,6 +691,30 @@
         }
         break;
       }
+      case 'cohost_state': {
+        if (msg.data && typeof msg.data.enabled === 'boolean') {
+          state.cohostEnabled = msg.data.enabled;
+          if (!state.cohostEnabled) {
+            state.cohostBubble = null;
+          }
+        }
+        break;
+      }
+      case 'cohost_speak': {
+        if (msg.data && typeof msg.data.text === 'string' && msg.data.text.trim()) {
+          const dur = Math.max(2.6, Number(msg.data.durationSec) || 4.0);
+          state.cohostBubble = {
+            text: msg.data.text.trim(),
+            mood: msg.data.mood || 'happy',
+            timer: dur + 1.0,
+            totalTimer: dur + 1.0,
+          };
+          if (window.VaultOverlaySfx && typeof window.VaultOverlaySfx.speakCohost === 'function') {
+            window.VaultOverlaySfx.speakCohost(msg.data);
+          }
+        }
+        break;
+      }
       default:
         break;
     }
@@ -764,6 +793,271 @@
   const HAS_QUAD = typeof ctx.quadraticCurveTo === 'function';
   const HAS_STROKE_TEXT = typeof ctx.strokeText === 'function';
   const HAS_SET_TRANSFORM = typeof ctx.setTransform === 'function';
+  const HAS_DRAW_IMAGE = typeof ctx.drawImage === 'function';
+
+  // Optional custom PNGTuber drop-in images (/overlay/cohost/cohost-idle.png, cohost-talk.png, cohost-hype.png)
+  const customCohostArt = { idle: null, talk: null, hype: null };
+  if (typeof window.Image === 'function' && Array.isArray(window.VaultOverlayCohostFiles)) {
+    const files = window.VaultOverlayCohostFiles;
+    for (let i = 0; i < files.length; i += 1) {
+      const f = String(files[i]);
+      const lower = f.toLowerCase();
+      const slot = lower.startsWith('cohost-idle.')
+        ? 'idle'
+        : lower.startsWith('cohost-talk.')
+          ? 'talk'
+          : lower.startsWith('cohost-hype.')
+            ? 'hype'
+            : null;
+      if (slot) {
+        const img = new window.Image();
+        img.src = `/overlay/cohost-art/${f}`;
+        customCohostArt[slot] = img;
+      }
+    }
+  }
+
+  function wrapLines(text, maxWidth, maxLines) {
+    const words = String(text || '').trim().split(/\s+/).filter(Boolean);
+    const lines = [];
+    let current = '';
+    for (let i = 0; i < words.length; i += 1) {
+      const test = current ? `${current} ${words[i]}` : words[i];
+      if (ctx.measureText(test).width <= maxWidth || !current) {
+        current = test;
+      } else {
+        lines.push(current);
+        current = words[i];
+        if (lines.length >= maxLines - 1) {
+          break;
+        }
+      }
+    }
+    if (current && lines.length < maxLines) {
+      let finalLine = current;
+      if (ctx.measureText(finalLine).width > maxWidth) {
+        while (finalLine.length > 4 && ctx.measureText(`${finalLine}…`).width > maxWidth) {
+          finalLine = finalLine.slice(0, -1);
+        }
+        finalLine = `${finalLine}…`;
+      }
+      lines.push(finalLine);
+    }
+    return lines;
+  }
+
+  function drawCohostPngtuber(theme, t) {
+    if (!state.cohostEnabled) {
+      return;
+    }
+
+    const talkLevel =
+      window.VaultOverlaySfx && typeof window.VaultOverlaySfx.getCohostTalkLevel === 'function'
+        ? window.VaultOverlaySfx.getCohostTalkLevel()
+        : state.cohostBubble
+          ? Math.abs(Math.sin(t * 14)) * 0.7
+          : 0;
+    const isTalking = talkLevel > 0.08;
+    const mood = state.cohostBubble ? state.cohostBubble.mood : 'happy';
+    const isHype = mood === 'hype' || mood === 'celebrate' || mood === 'shock';
+
+    const cx = 338;
+    const cy = 553;
+    const r = 23;
+    const bounce = isTalking ? -talkLevel * 4.5 : Math.sin(t * 2.8) * 1.4;
+    const drawY = cy + bounce;
+
+    // 1. Speech Bubble (takes priority cleanly beside mascot when Pip speaks!)
+    if (state.cohostBubble) {
+      const bx = 18;
+      const by = 532;
+      const bw = 286;
+      const bh = 48;
+      drawRoundedRect(bx, by + 2, bw, bh, 15);
+      ctx.fillStyle = 'rgba(43, 24, 56, 0.14)';
+      ctx.fill();
+      drawRoundedRect(bx, by, bw, bh, 15);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = isHype ? '#f59e0b' : '#a78bfa';
+      ctx.stroke();
+
+      // Cute speech bubble pointer toward Pip
+      ctx.beginPath();
+      ctx.moveTo(bx + bw - 1, by + 18);
+      ctx.lineTo(bx + bw + 9, by + 24);
+      ctx.lineTo(bx + bw - 1, by + 30);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+      ctx.fill();
+      ctx.strokeStyle = isHype ? '#f59e0b' : '#a78bfa';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Clean 2-line wrapped commentary
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = `800 10.5px ${FONT_UI}`;
+      ctx.fillStyle = theme.inkMain || '#2b1838';
+      const lines = wrapLines(state.cohostBubble.text, bw - 22, 2);
+      if (lines.length === 1) {
+        ctx.fillText(lines[0], bx + 11, by + bh / 2 + 0.5);
+      } else if (lines.length >= 2) {
+        ctx.fillText(lines[0], bx + 11, by + 16.5);
+        ctx.fillText(lines[1], bx + 11, by + 32.5);
+      }
+    }
+
+    // 2. Mascot Aura + Avatar Circle
+    ctx.save();
+    if (isTalking) {
+      ctx.beginPath();
+      ctx.arc(cx, drawY, r + 4 + talkLevel * 3, 0, Math.PI * 2);
+      ctx.fillStyle = isHype ? 'rgba(250, 204, 21, 0.32)' : 'rgba(167, 139, 250, 0.30)';
+      ctx.fill();
+    }
+
+    // Check optional custom drop-in PNGTuber art first!
+    const customImg =
+      isHype && customCohostArt.hype && customCohostArt.hype.complete && customCohostArt.hype.naturalWidth > 0
+        ? customCohostArt.hype
+        : isTalking && customCohostArt.talk && customCohostArt.talk.complete && customCohostArt.talk.naturalWidth > 0
+          ? customCohostArt.talk
+          : customCohostArt.idle && customCohostArt.idle.complete && customCohostArt.idle.naturalWidth > 0
+            ? customCohostArt.idle
+            : null;
+
+    if (customImg && HAS_DRAW_IMAGE) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, drawY, r, 0, Math.PI * 2);
+      if (HAS_CLIP) ctx.clip();
+      ctx.drawImage(customImg, cx - r, drawY - r, r * 2, r * 2);
+      ctx.restore();
+      ctx.beginPath();
+      ctx.arc(cx, drawY, r, 0, Math.PI * 2);
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = isTalking ? '#f59e0b' : '#ffffff';
+      ctx.stroke();
+    } else {
+      // Built-in Kawaii Co-Host Mascot ("Pip" — pastel buddy with bunny headphones!)
+      // Cute bunny/cat ears on headphones
+      ctx.fillStyle = '#c4b5fd';
+      ctx.strokeStyle = '#6d28d9';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.ellipse(cx - 12, drawY - r + 1, 5.5, 9, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(cx + 12, drawY - r + 1, 5.5, 9, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner pink ear tufts
+      ctx.fillStyle = '#fbcfe8';
+      ctx.beginPath();
+      ctx.ellipse(cx - 12, drawY - r + 2, 2.6, 5, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(cx + 12, drawY - r + 2, 2.6, 5, 0.3, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Headphone ear-cups on sides
+      ctx.fillStyle = '#38bdf8';
+      ctx.strokeStyle = '#0369a1';
+      ctx.lineWidth = 1.4;
+      drawRoundedRect(cx - r - 4, drawY - 7, 7, 14, 3.5);
+      ctx.fill();
+      ctx.stroke();
+      drawRoundedRect(cx + r - 3, drawY - 7, 7, 14, 3.5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Soft creamy-lavender glossy head
+      const headGrad = ctx.createLinearGradient(cx, drawY - r, cx, drawY + r);
+      headGrad.addColorStop(0, '#fff7ff');
+      headGrad.addColorStop(1, '#e9d5ff');
+      ctx.beginPath();
+      ctx.arc(cx, drawY, r, 0, Math.PI * 2);
+      ctx.fillStyle = headGrad;
+      ctx.fill();
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = isTalking ? '#f59e0b' : '#ffffff';
+      ctx.stroke();
+
+      // Rosy cheeks
+      ctx.fillStyle = 'rgba(244, 114, 182, 0.42)';
+      ctx.beginPath();
+      ctx.ellipse(cx - 11.5, drawY + 3.5, 4.2, 2.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(cx + 11.5, drawY + 3.5, 4.2, 2.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Expressive anime eyes (blink every ~4s, starry on hype/celebrate!)
+      const blink = Math.sin(t * 1.45) > 0.965 && !isTalking;
+      if (isHype && state.cohostBubble) {
+        drawSparkStar(cx - 8, drawY - 3, 4.6, '#f59e0b');
+        drawSparkStar(cx + 8, drawY - 3, 4.6, '#f59e0b');
+      } else if (blink) {
+        ctx.strokeStyle = '#3b1f54';
+        ctx.lineWidth = 2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(cx - 11, drawY - 3);
+        ctx.lineTo(cx - 5, drawY - 3);
+        ctx.moveTo(cx + 5, drawY - 3);
+        ctx.lineTo(cx + 11, drawY - 3);
+        ctx.stroke();
+      } else {
+        ctx.fillStyle = '#2e1065';
+        ctx.beginPath();
+        ctx.arc(cx - 8, drawY - 3, 3.6, 0, Math.PI * 2);
+        ctx.arc(cx + 8, drawY - 3, 3.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#ffffff';
+        ctx.beginPath();
+        ctx.arc(cx - 9.2, drawY - 4.3, 1.3, 0, Math.PI * 2);
+        ctx.arc(cx + 6.8, drawY - 4.3, 1.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Real-time lip-synced mouth!
+      if (isTalking) {
+        const mouthH = Math.max(2.5, 2.5 + talkLevel * 5.8);
+        ctx.fillStyle = '#ec4899';
+        ctx.strokeStyle = '#6d28d9';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.ellipse(cx, drawY + 6.5, 5.2, mouthH, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        ctx.strokeStyle = '#4c1d95';
+        ctx.lineWidth = 1.8;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(cx, drawY + 4.5, 4, 0.2 * Math.PI, 0.8 * Math.PI);
+        ctx.stroke();
+      }
+    }
+
+    // Transparent AI disclosure badge tucked neatly below mascot
+    drawRoundedRect(cx - 26, 575, 52, 13, 6.5);
+    ctx.fillStyle = 'rgba(237, 233, 254, 0.95)';
+    ctx.fill();
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = '#8b5cf6';
+    ctx.stroke();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `800 6.8px ${FONT_UI}`;
+    ctx.fillStyle = '#5b21b6';
+    ctx.fillText('AI CO-HOST', cx, 581.8);
+    ctx.restore();
+  }
 
   function drawRoundedRect(x, y, w, h, r) {
     const rad = Math.min(r, w / 2, h / 2);
@@ -1453,6 +1747,10 @@
       state.spotlight.timer -= dt;
       if (state.spotlight.timer <= 0) state.spotlight = null;
     }
+    if (state.cohostBubble) {
+      state.cohostBubble.timer -= dt;
+      if (state.cohostBubble.timer <= 0) state.cohostBubble = null;
+    }
 
     if (state.phase === 'overtime' && state.overtimeLeft > 0) {
       state.overtimeLeft = Math.max(0, state.overtimeLeft - dt);
@@ -1935,11 +2233,11 @@
       return ft.life > 0;
     });
 
-    // 14. Cozy Spotlight Banner
-    if (state.spotlight) {
+    // 14. Cozy Spotlight Banner (yields cleanly when Pip's AI speech bubble is active)
+    if (state.spotlight && !(state.cohostEnabled && state.cohostBubble)) {
       const spX = 18;
       const spY = 534;
-      const spW = W - 36;
+      const spW = state.cohostEnabled ? 286 : W - 36;
       const spH = 48;
       drawRoundedRect(spX, spY + 2, spW, spH, 15);
       ctx.fillStyle = 'rgba(43, 24, 56, 0.14)';
@@ -1961,13 +2259,16 @@
       else drawSparkStar(icX, icY, 10, '#f59e0b');
 
       ctx.textAlign = 'left';
-      ctx.font = `700 13px ${FONT_DISPLAY}`;
+      ctx.font = `700 12px ${FONT_DISPLAY}`;
       ctx.fillStyle = theme.inkMain || '#2b1838';
       ctx.fillText(state.spotlight.text, spX + 42, spY + 18);
-      ctx.font = `700 10.5px ${FONT_UI}`;
+      ctx.font = `700 10px ${FONT_UI}`;
       ctx.fillStyle = theme.inkSub || '#573c66';
       ctx.fillText(state.spotlight.sub, spX + 42, spY + 35);
     }
+
+    // 14b. Built-in Kawaii PNGTuber AI Co-Host ("Pip") + Speech Bubble
+    drawCohostPngtuber(theme, t);
 
     // 15. Bottom Verified Drop & Candy Free Likes Frenzy Dock
     const dockX = 18;

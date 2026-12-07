@@ -171,6 +171,7 @@ export class VaultEngine extends EventEmitter {
   private liveSlot: SlotState | null = null;
   private sandboxSlot: SlotState | null = null;
   private sandboxVaultSeq = 0;
+  private cohostEnabled = true;
 
   constructor(
     repo: VaultRepository,
@@ -197,6 +198,20 @@ export class VaultEngine extends EventEmitter {
 
   private emitOverlay(event: OverlayDeltaEvent): void {
     this.emit('overlay_event', event);
+  }
+
+  /**
+   * Broadcast a non-state overlay event (such as AI Co-Host commentary) to all OBS clients.
+   */
+  emitExternalOverlayEvent(event: OverlayDeltaEvent): void {
+    this.emitOverlay(event);
+  }
+
+  /**
+   * Track whether the AI Co-Host mascot is enabled so snapshots stay consistent on reload.
+   */
+  setCohostEnabled(enabled: boolean): void {
+    this.cohostEnabled = Boolean(enabled);
   }
 
   private getLiveRunMode(): 'beta' | 'real' {
@@ -1200,6 +1215,13 @@ export class VaultEngine extends EventEmitter {
         this.applyLiveRunModeChange(requested, nowMs, true);
         return;
       }
+
+      case 'cohost_control': {
+        if (typeof cmd.payload.enabled === 'boolean') {
+          this.cohostEnabled = cmd.payload.enabled;
+        }
+        return;
+      }
     }
   }
 
@@ -1303,6 +1325,7 @@ export class VaultEngine extends EventEmitter {
       tierScalingMode: slot.tierScalingMode,
       viewerCount: slot.viewerCount,
       oneShotShield: slot.oneShotShield,
+      cohostEnabled: this.cohostEnabled,
       pausedForManualStart: slot.pausedForManualStart,
     };
   }
