@@ -489,15 +489,30 @@ export function LiveOpsTab({
                   disabled={busyAction !== null}
                   onClick={() =>
                     void dispatchCommand(
-                      'ladder:on',
+                      'scale:smart',
                       'queue_tier',
-                      { autoEscalate: true },
-                      'Auto-Ladder ON: vaults will scale up automatically (Free Likes → 1-Coin → Galaxy → Whale → Interstellar → Lion → TTU).',
+                      { scalingMode: 'smart' },
+                      'Smart Auto-Scale ON: scales UP on fast active clears, scales DOWN when viewers/gifters slow down or a 0-coin vault sits idle.',
                     )
                   }
-                  className="rounded-md border border-emerald-500/35 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-1 text-[11px] font-semibold text-emerald-200 cursor-pointer disabled:opacity-50"
+                  className="rounded-md border border-emerald-500/45 bg-emerald-500/15 hover:bg-emerald-500/25 px-2.5 py-1 text-[11px] font-bold text-emerald-200 cursor-pointer disabled:opacity-50"
                 >
-                  📈 Auto-Ladder ON
+                  🧠 Smart Auto-Scale (Up & Down)
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() =>
+                    void dispatchCommand(
+                      'ladder:on',
+                      'queue_tier',
+                      { scalingMode: 'ladder' },
+                      'Ladder Only ON: vaults always climb up one tier after each Celebrate.',
+                    )
+                  }
+                  className="rounded-md border border-violet-500/35 bg-violet-500/10 hover:bg-violet-500/20 px-2.5 py-1 text-[11px] font-semibold text-violet-200 cursor-pointer disabled:opacity-50"
+                >
+                  📈 Ladder Up
                 </button>
                 <button
                   type="button"
@@ -506,13 +521,13 @@ export function LiveOpsTab({
                     void dispatchCommand(
                       'ladder:off',
                       'queue_tier',
-                      { autoEscalate: false },
-                      'Auto-Ladder OFF: vaults will repeat the current tier until you queue another.',
+                      { scalingMode: 'manual' },
+                      'Fixed Tier mode: vaults repeat the current tier until you queue another.',
                     )
                   }
                   className="rounded-md border border-[#252a38] bg-[#10131b] hover:border-[#363e52] px-2.5 py-1 text-[11px] font-medium text-[#9aa3b5] hover:text-[#f3f5f9] cursor-pointer disabled:opacity-50"
                 >
-                  Repeat Same Tier
+                  🔒 Fixed Tier
                 </button>
                 <button
                   type="button"
@@ -863,6 +878,51 @@ export function LiveOpsTab({
             className="rounded-lg border border-pink-500/40 bg-pink-500/15 hover:bg-pink-500/25 disabled:cursor-not-allowed disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-pink-200 transition-colors cursor-pointer"
           >
             ❤️ +1,000 Likes
+          </button>
+          <button
+            type="button"
+            disabled={!isSimulatorActive || busyAction !== null}
+            onClick={() =>
+              void dispatchCommand(
+                'sim:viewers_8',
+                'sim_control',
+                { action: 'set_viewers', count: 8 },
+                '[SIM] Simulated room dropped to 8 viewers (Smart Auto-Scale will step down!).',
+              )
+            }
+            className="rounded-lg border border-[#363e52] bg-[#10131b] hover:bg-[#191d28] disabled:cursor-not-allowed disabled:opacity-50 px-2.5 py-1.5 text-xs font-medium text-[#9aa3b5] cursor-pointer"
+          >
+            📉 8 Viewers
+          </button>
+          <button
+            type="button"
+            disabled={!isSimulatorActive || busyAction !== null}
+            onClick={() =>
+              void dispatchCommand(
+                'sim:viewers_50',
+                'sim_control',
+                { action: 'set_viewers', count: 50 },
+                '[SIM] Simulated room at 50 viewers (supports up to Whale Vault).',
+              )
+            }
+            className="rounded-lg border border-[#363e52] bg-[#10131b] hover:bg-[#191d28] disabled:cursor-not-allowed disabled:opacity-50 px-2.5 py-1.5 text-xs font-medium text-[#9aa3b5] cursor-pointer"
+          >
+            👥 50 Viewers
+          </button>
+          <button
+            type="button"
+            disabled={!isSimulatorActive || busyAction !== null}
+            onClick={() =>
+              void dispatchCommand(
+                'sim:viewers_350',
+                'sim_control',
+                { action: 'set_viewers', count: 350 },
+                '[SIM] Simulated hype room at 350 viewers (supports up to TTU Vault!).',
+              )
+            }
+            className="rounded-lg border border-[#363e52] bg-[#10131b] hover:bg-[#191d28] disabled:cursor-not-allowed disabled:opacity-50 px-2.5 py-1.5 text-xs font-medium text-[#9aa3b5] cursor-pointer"
+          >
+            🔥 350 Viewers
           </button>
         </div>
 

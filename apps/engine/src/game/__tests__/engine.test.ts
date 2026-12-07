@@ -1260,4 +1260,68 @@ describe('VaultEngine', () => {
       (db.prepare('SELECT SUM(total_coins) AS total FROM gift_events').get() as { total: number }).total,
     ).toBe(59998);
   });
+
+  it('hybrid smart auto-scale scales UP on active clears, scales DOWN when viewers/gifters drop, and steps down idle 0-damage vaults only', () => {
+    let nowMs = Date.parse('2026-12-06T12:00:00.000Z');
+    const { repo } = createRepo();
+    const engine = new VaultEngine(
+      repo,
+      ALL_DEFAULT_TIERS,
+      makeSettings({
+        activeTierId: 'galaxy',
+        overtimeDurationSec: 10,
+        celebrateDurationSec: 5,
+        autoRolloverNextVault: true,
+      }),
+      { now: () => nowMs },
+    );
+    engine.hydrate();
+
+    // Enable Hybrid Smart Auto-Scale with floor = rose_trial
+    engine.applyAdminCommand(
+      makeCommand('queue_tier', { scalingMode: 'smart', scaleFloorTierId: 'rose_trial' }),
+    );
+    engine.updateViewerCount(60, false); // supports Whale (40+ viewers)
+
+    // 3 gifters crack Galaxy fast (within 30s) -> should scale UP to Whale!
+    engine.ingestGift(makeGiftInput({ tiktokUserId: 'u1', handle: '@p1', unitCoins: 500, occurredAt: new Date(nowMs) }));
+    engine.ingestGift(makeGiftInput({ tiktokUserId: 'u2', handle: '@p2', unitCoins: 500, occurredAt: new Date(nowMs + 5_000) }));
+    engine.ingestGift(makeGiftInput({ tiktokUserId: 'u3', handle: '@p3', unitCoins: 1600, occurredAt: new Date(nowMs + 10_000) }));
+
+    expect(engine.getOverlaySnapshot().queuedTierId).toBe('whale');
+
+    nowMs += 20_000;
+    engine.tick(nowMs); // overtime -> celebrate
+    nowMs += 6_000;
+    engine.tick(nowMs); // celebrate -> Whale!
+    expect(engine.getOverlaySnapshot().tierId).toBe('whale');
+
+    // Now simulate viewers dropping to 10 (below Whale's 40-viewer floor!) while Whale has 0 damage
+    engine.updateViewerCount(10, false);
+    nowMs += 16_000; // past 15s viewer-drop grace period
+    engine.tick(nowMs);
+    // Untouched 0-damage Whale cleanly steps down 1 tier to Galaxy!
+    expect(engine.getOverlaySnapshot().tierId).toBe('galaxy');
+
+    // Now someone spends 100 coins on Galaxy -> MUST NEVER step down mid-progress even if idle!
+    engine.ingestGift(makeGiftInput({ tiktokUserId: 'u1', handle: '@p1', unitCoins: 100, occurredAt: new Date(nowMs) }));
+    nowMs += 300_000;
+    engine.tick(nowMs);
+    expect(engine.getOverlaySnapshot().tierId).toBe('galaxy');
+    expect(engine.getOverlaySnapshot().damageDealt).toBe(100);
+
+    // When Galaxy eventually finishes with only 1 gifter and 10 viewers -> rolls DOWN to rose_trial (floor)!
+    engine.ingestGift(makeGiftInput({ tiktokUserId: 'u1', handle: '@p1', unitCoins: 2500, occurredAt: new Date(nowMs) }));
+    expect(engine.getOverlaySnapshot().queuedTierId).toBe('rose_trial');
+    nowMs += 12_000;
+    engine.tick(nowMs);
+    nowMs += 6_000;
+    engine.tick(nowMs);
+    expect(engine.getOverlaySnapshot().tierId).toBe('rose_trial');
+
+    // Never steps below configured floor (rose_trial) even after 5 minutes idle
+    nowMs += 300_000;
+    engine.tick(nowMs);
+    expect(engine.getOverlaySnapshot().tierId).toBe('rose_trial');
+  });
 });

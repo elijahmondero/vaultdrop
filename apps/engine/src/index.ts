@@ -229,6 +229,15 @@ async function main(): Promise<void> {
         simulatorAdapter.fireLikes(handle, Math.floor(count));
         return;
       }
+      case 'set_viewers': {
+        const count = Number(payload.count);
+        if (!Number.isFinite(count) || count < 0) {
+          throw new Error('set_viewers requires non-negative count');
+        }
+        simulatorAdapter.setViewerCount(Math.floor(count));
+        logger.info('system', 'Simulator viewer count updated', { count: Math.floor(count) });
+        return;
+      }
       default:
         throw new Error(`Unknown sim_control action: ${action}`);
     }

@@ -10,6 +10,7 @@ import {
   type OverlayDeltaEvent,
   type OverlaySnapshot,
   type SkinKey,
+  type TierScalingMode,
   type VaultPhase,
   type VaultRun,
   type VaultTier,
@@ -64,7 +65,9 @@ type SlotState = {
   likes: number;
   frenzyLeftSec: number;
   queuedTierId: string | null;
-  autoEscalateTiers: boolean;
+  tierScalingMode: TierScalingMode;
+  scaleFloorTierId: string;
+  viewerCount: number | null;
   oneShotShield: boolean;
   pausedForManualStart: boolean;
   verifiedTicker: Array<{ handle: string; prize: string }>;
@@ -74,9 +77,23 @@ type SlotState = {
 
 const VALID_SKINS = new Set<SkinKey>(['christmas', 'newyear', 'cyber']);
 const VALID_ADAPTERS = new Set<AdapterMode>(['tiktok_connector', 'tikfinity', 'simulator']);
+const VALID_SCALING_MODES = new Set<TierScalingMode>(['manual', 'ladder', 'smart']);
 const MAX_VERIFIED_TICKER = 5;
 const FRENZY_DURATION_SEC = 6.0;
 const LIKES_PER_FRENZY = 1000;
+const LIVE_IDLE_STEPDOWN_SEC = 180;
+const SIM_IDLE_STEPDOWN_SEC = 25;
+const VIEWER_DROP_GRACE_SEC = 15;
+
+const TIER_MIN_VIEWERS: Readonly<Record<string, number>> = {
+  likes_warmup: 0,
+  rose_trial: 5,
+  galaxy: 15,
+  whale: 40,
+  interstellar: 90,
+  lion: 180,
+  ttu: 300,
+};
 
 function computeTaxRate(settings: AdminSettings): number {
   return Math.round((settings.nzMarginalTaxRate + settings.nzAccLevyRate) * 1_000_000) / 1_000_000;
@@ -198,15 +215,98 @@ export class VaultEngine extends EventEmitter {
     return this.isSandboxMode() ? this.ensureSandboxSlot() : this.requireHydratedLiveSlot();
   }
 
-  private getNextLadderTier(currentTierId: string): VaultTier | null {
-    const ordered = Object.values(this.tiers)
+  private getOrderedActiveTiers(): VaultTier[] {
+    return Object.values(this.tiers)
       .filter((t) => t.isActive)
       .sort((a, b) => a.sortOrder - b.sortOrder);
+  }
+
+  private getMinViewersForTier(tierId: string): number {
+    return TIER_MIN_VIEWERS[tierId] ?? 0;
+  }
+
+  private getNextLadderTier(currentTierId: string): VaultTier | null {
+    const ordered = this.getOrderedActiveTiers();
     const idx = ordered.findIndex((t) => t.id === currentTierId);
     if (idx < 0 || idx + 1 >= ordered.length) {
       return null;
     }
     return { ...ordered[idx + 1] };
+  }
+
+  private getPreviousTier(currentTierId: string, floorTierId: string): VaultTier | null {
+    const ordered = this.getOrderedActiveTiers();
+    const idx = ordered.findIndex((t) => t.id === currentTierId);
+    const floorIdx = Math.max(0, ordered.findIndex((t) => t.id === floorTierId));
+    if (idx <= floorIdx || idx <= 0) {
+      return null;
+    }
+    return { ...ordered[idx - 1] };
+  }
+
+  /**
+   * Hybrid Smart Auto-Scale (Gifters + Clear Speed + Live Viewer Count):
+   * - Scales UP (+1) when a vault clears with strong activity and meets viewer floor
+   * - Scales DOWN (-1) when a vault drags slowly, has <=2 gifters on paid tiers,
+   *   or live viewer count drops below the current tier's floor (never below scaleFloorTierId)
+   * - Holds current tier otherwise.
+   */
+  private computeSmartNextTier(slot: SlotState, nowMs: number): VaultTier | null {
+    const currentId = slot.run.tierId;
+    const currentTier = this.tiers[currentId];
+    if (!currentTier) return null;
+
+    const viewers = slot.viewerCount;
+    const currentMinViewers = this.getMinViewersForTier(currentId);
+    const uniqueGifters = slot.raiders.length;
+    const startMs = Date.parse(slot.run.startedAt);
+    const endMs = slot.run.crackedAt ? Date.parse(slot.run.crackedAt) : nowMs;
+    const clearSec =
+      !Number.isNaN(startMs) && !Number.isNaN(endMs) ? Math.max(0, (endMs - startMs) / 1000) : 0;
+
+    // 1. Scale DOWN if room viewers fell below current tier floor, or round was slow / sparse
+    const viewerTooLow = viewers !== null && viewers < currentMinViewers;
+    const roundTooSlow = slot.run.crackedAt != null && clearSec >= 600;
+    const tooFewGifters =
+      slot.run.crackedAt != null && uniqueGifters <= 2 && currentTier.sortOrder >= 1;
+
+    if (viewerTooLow || roundTooSlow || tooFewGifters) {
+      const lower = this.getPreviousTier(currentId, slot.scaleFloorTierId);
+      if (lower) {
+        return lower;
+      }
+      return null;
+    }
+
+    // 2. Scale UP if vault cleared strongly and meets next tier's viewer floor
+    const next = this.getNextLadderTier(currentId);
+    if (!next) {
+      return null;
+    }
+    const nextMinViewers = this.getMinViewersForTier(next.id);
+    const viewersSupportUpgrade = viewers === null || viewers >= nextMinViewers;
+    const strongClear =
+      uniqueGifters >= 6 ||
+      (uniqueGifters >= 3 && slot.run.crackedAt != null && clearSec <= 180);
+
+    if (strongClear && viewersSupportUpgrade) {
+      return next;
+    }
+
+    return null;
+  }
+
+  private resolveEffectiveAutoNextTier(slot: SlotState, nowMs: number): VaultTier | null {
+    if (slot.queuedTierId) {
+      return this.tiers[slot.queuedTierId] ? { ...this.tiers[slot.queuedTierId] } : null;
+    }
+    if (slot.tierScalingMode === 'ladder') {
+      return this.getNextLadderTier(slot.run.tierId);
+    }
+    if (slot.tierScalingMode === 'smart') {
+      return this.computeSmartNextTier(slot, nowMs);
+    }
+    return null;
   }
 
   private resolveTierOrDefault(tierId: string): VaultTier {
@@ -274,7 +374,9 @@ export class VaultEngine extends EventEmitter {
       likes: 0,
       frenzyLeftSec: 0,
       queuedTierId: null,
-      autoEscalateTiers: false,
+      tierScalingMode: 'manual',
+      scaleFloorTierId: 'likes_warmup',
+      viewerCount: null,
       oneShotShield: false,
       pausedForManualStart: false,
       verifiedTicker: [],
@@ -779,8 +881,29 @@ export class VaultEngine extends EventEmitter {
   }
 
   /**
-   * Advance active-slot timers (`frenzyLeftSec`, `overtimeLeftSec`, `celebrateLeftSec`)
-   * and trigger phase transitions when timers expire.
+   * Record the latest live or simulated viewer count (`roomUser` event) for Smart Auto-Scale.
+   */
+  updateViewerCount(count: number, isSimulated: boolean): void {
+    const live = this.requireHydratedLiveSlot();
+    if (isSimulated !== this.isSandboxMode()) {
+      return;
+    }
+    if (!Number.isFinite(count) || count < 0) {
+      return;
+    }
+    const slot = this.isSandboxMode() ? this.ensureSandboxSlot() : live;
+    const nextCount = Math.floor(count);
+    const prevNextId = this.resolveEffectiveAutoNextTier(slot, this.now())?.id ?? null;
+    slot.viewerCount = nextCount;
+    const afterNextId = this.resolveEffectiveAutoNextTier(slot, this.now())?.id ?? null;
+    if (afterNextId !== prevNextId) {
+      this.emitOverlay({ type: 'snapshot', data: this.buildSnapshotForSlot(slot) });
+    }
+  }
+
+  /**
+   * Advance active-slot timers (`frenzyLeftSec`, `overtimeLeftSec`, `celebrateLeftSec`),
+   * idle smart step-down on 0-damage vaults, and trigger phase transitions when timers expire.
    */
   tick(nowMs?: number): void {
     const slot = this.activeSlot();
@@ -790,6 +913,48 @@ export class VaultEngine extends EventEmitter {
 
     if (slot.frenzyLeftSec > 0) {
       slot.frenzyLeftSec = Math.max(0, slot.frenzyLeftSec - dtSec);
+    }
+
+    // Hybrid Smart Auto-Scale: safely step down an untouched 0-damage active vault if idle or viewers dropped
+    if (
+      slot.tierScalingMode === 'smart' &&
+      slot.run.status === 'active' &&
+      slot.run.damageDealt === 0 &&
+      slot.run.overtimeCoins === 0 &&
+      !slot.queuedTierId
+    ) {
+      const startMs = Date.parse(slot.run.startedAt);
+      const idleElapsedSec = Number.isNaN(startMs) ? 0 : Math.max(0, (effectiveNowMs - startMs) / 1000);
+      const idleThresholdSec = slot.isSimulated ? SIM_IDLE_STEPDOWN_SEC : LIVE_IDLE_STEPDOWN_SEC;
+      const minViewers = this.getMinViewersForTier(slot.run.tierId);
+      const viewerDroppedIdle =
+        slot.viewerCount !== null &&
+        slot.viewerCount < minViewers &&
+        idleElapsedSec >= VIEWER_DROP_GRACE_SEC;
+
+      if (idleElapsedSec >= idleThresholdSec || viewerDroppedIdle) {
+        const lowerTier = this.getPreviousTier(slot.run.tierId, slot.scaleFloorTierId);
+        if (lowerTier) {
+          const nowIso = new Date(effectiveNowMs).toISOString();
+          slot.run = {
+            ...cloneRun(slot.run),
+            tierId: lowerTier.id,
+            tierSnapshot: lowerTier,
+            targetHp: lowerTier.targetHp,
+            startedAt: nowIso,
+          };
+          this.repo.saveRun(slot.run, !slot.isSimulated);
+          if (!slot.isSimulated) {
+            this.settings = { ...this.settings, activeTierId: lowerTier.id, updatedAt: nowIso };
+            this.repo.saveSettings(this.settings);
+            this.emitSettingsChanged();
+          }
+          this.emitOverlay({
+            type: 'vault_reset',
+            data: { snapshot: this.buildSnapshotForSlot(slot) },
+          });
+        }
+      }
     }
 
     if (slot.run.status === 'overtime') {
@@ -838,8 +1003,19 @@ export class VaultEngine extends EventEmitter {
 
       case 'queue_tier': {
         let updatedOption = false;
-        if (typeof cmd.payload.autoEscalate === 'boolean') {
-          slot.autoEscalateTiers = cmd.payload.autoEscalate;
+        if (typeof cmd.payload.scalingMode === 'string') {
+          const requestedMode = cmd.payload.scalingMode as TierScalingMode;
+          if (!VALID_SCALING_MODES.has(requestedMode)) {
+            throw new Error(`Invalid scalingMode: ${String(cmd.payload.scalingMode)}`);
+          }
+          slot.tierScalingMode = requestedMode;
+          updatedOption = true;
+        } else if (typeof cmd.payload.autoEscalate === 'boolean') {
+          slot.tierScalingMode = cmd.payload.autoEscalate ? 'ladder' : 'manual';
+          updatedOption = true;
+        }
+        if (typeof cmd.payload.scaleFloorTierId === 'string' && cmd.payload.scaleFloorTierId in this.tiers) {
+          slot.scaleFloorTierId = cmd.payload.scaleFloorTierId;
           updatedOption = true;
         }
         if (typeof cmd.payload.oneShotShield === 'boolean') {
@@ -985,6 +1161,7 @@ export class VaultEngine extends EventEmitter {
 
   private buildSnapshotForSlot(slot: SlotState): OverlaySnapshot {
     const { run } = slot;
+    const autoNext = this.resolveEffectiveAutoNextTier(slot, this.now());
     return {
       vaultRunId: run.id,
       vaultCode: run.vaultCode,
@@ -1010,14 +1187,10 @@ export class VaultEngine extends EventEmitter {
       finalBlowGiftName: run.finalBlowGiftName,
       raiders: slot.raiders.map((r) => ({ ...r })),
       verifiedTicker: slot.verifiedTicker.map((item) => ({ ...item })),
-      queuedTierId:
-        slot.queuedTierId ??
-        (slot.autoEscalateTiers ? (this.getNextLadderTier(run.tierId)?.id ?? null) : null),
-      queuedTierName: slot.queuedTierId
-        ? (this.tiers[slot.queuedTierId]?.name ?? slot.queuedTierId)
-        : slot.autoEscalateTiers
-          ? (this.getNextLadderTier(run.tierId)?.name ?? null)
-          : null,
+      queuedTierId: autoNext?.id ?? null,
+      queuedTierName: autoNext?.name ?? null,
+      tierScalingMode: slot.tierScalingMode,
+      viewerCount: slot.viewerCount,
       oneShotShield: slot.oneShotShield,
       pausedForManualStart: slot.pausedForManualStart,
     };
@@ -1263,10 +1436,9 @@ export class VaultEngine extends EventEmitter {
   private spawnNextVault(slot: SlotState, nowMs: number): void {
     const prevTierId = this.settings.activeTierId;
     const hadQueuedTier = slot.queuedTierId !== null;
-    const ladderNext =
-      !hadQueuedTier && slot.autoEscalateTiers ? this.getNextLadderTier(slot.run.tierId) : null;
+    const autoNext = !hadQueuedTier ? this.resolveEffectiveAutoNextTier(slot, nowMs) : null;
     const defaultTierId = slot.isSimulated ? slot.run.tierId : this.settings.activeTierId;
-    const nextTierId = slot.queuedTierId ?? ladderNext?.id ?? defaultTierId;
+    const nextTierId = slot.queuedTierId ?? autoNext?.id ?? defaultTierId;
     const tier = this.resolveTierOrDefault(nextTierId);
     const freshRun = this.buildFreshRun(tier, slot.isSimulated, nowMs);
     this.repo.saveRun(freshRun, !slot.isSimulated);

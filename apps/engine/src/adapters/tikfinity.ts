@@ -302,6 +302,14 @@ export class TikFinityAdapter implements GiftAdapter {
         count,
         isSimulated: false,
       });
+      return;
+    }
+
+    if (frame.event === 'roomUser') {
+      const viewerCount = toFiniteInt(data.viewerCount, -1);
+      if (viewerCount >= 0) {
+        this.engine.updateViewerCount(viewerCount, false);
+      }
     }
   }
 

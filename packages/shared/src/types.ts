@@ -24,6 +24,8 @@ export type PayoutStatus = 'pending' | 'gifted' | 'verified' | 'void';
 
 export type DamageMode = 'all_gifts' | 'likes_only' | 'one_coin_only';
 
+export type TierScalingMode = 'manual' | 'ladder' | 'smart';
+
 export type AdminCommandType =
   | 'swap_skin'
   | 'queue_tier'
@@ -200,6 +202,8 @@ export interface OverlaySnapshot {
   verifiedTicker: Array<{ handle: string; prize: string }>;
   queuedTierId: string | null;
   queuedTierName?: string | null;
+  tierScalingMode?: TierScalingMode;
+  viewerCount?: number | null;
   oneShotShield?: boolean;
   pausedForManualStart: boolean;
 }

@@ -19,6 +19,7 @@ export interface TikTokLikeClient {
   disconnect(): Promise<void>;
   on(event: 'gift', listener: (payload: any) => void): unknown;
   on(event: 'like', listener: (payload: any) => void): unknown;
+  on(event: 'roomUser', listener: (payload: any) => void): unknown;
   on(event: 'connected', listener: (payload: any) => void): unknown;
   on(event: 'disconnected', listener: (payload: any) => void): unknown;
   on(event: 'error', listener: (payload: any) => void): unknown;
@@ -310,6 +311,16 @@ export class TikTokConnectorAdapter implements GiftAdapter {
         count,
         isSimulated: false,
       });
+    });
+
+    client.on('roomUser', (raw: any) => {
+      if (this.stopped || this.client !== client) {
+        return;
+      }
+      const viewerCount = toFiniteInt(raw?.viewerCount, -1);
+      if (viewerCount >= 0) {
+        this.engine.updateViewerCount(viewerCount, false);
+      }
     });
 
     client.on('streamEnd', () => {

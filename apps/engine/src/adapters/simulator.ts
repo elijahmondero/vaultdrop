@@ -226,12 +226,20 @@ export class SimulatorAdapter implements GiftAdapter {
   }
 
   /**
+   * Simulate a TikTok `roomUser` viewer count update in sandbox mode.
+   */
+  setViewerCount(count: number): void {
+    this.engine.updateViewerCount(count, true);
+  }
+
+  /**
    * Start realistic small-room live stream pace (`1900ms` interval, gentle gifts & likes).
    */
   startRealisticPace(): boolean {
     if (this.realisticPaceTimer !== null) {
       return true;
     }
+    this.setViewerCount(14);
     this.realisticPaceTimer = setInterval(() => {
       const handle = CROWD_HANDLES[this.realisticTick % CROWD_HANDLES.length];
       const idx = this.realisticTick;
@@ -292,6 +300,7 @@ export class SimulatorAdapter implements GiftAdapter {
     if (this.rush100Timer !== null) {
       return true;
     }
+    this.setViewerCount(320);
     this.rush100Timer = setInterval(() => {
       for (let i = 0; i < RUSH_100_GIFTS_PER_TICK; i += 1) {
         const playerNum = (this.rushPlayerCursor % RUSH_100_PLAYER_COUNT) + 1;
