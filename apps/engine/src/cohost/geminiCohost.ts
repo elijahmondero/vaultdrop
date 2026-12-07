@@ -33,8 +33,8 @@ const INJECTION_RE =
 const URL_RE = /(https?:\/\/\S+|www\.\S+|\b[a-z0-9-]+\.(com|net|org|io|gg|nz|co|xyz|tv|me)\b)/gi;
 
 const SYSTEM_INSTRUCTION = [
-  'You are Zeek, a cheerful, playful, energetic arcade cat co-host for a family-friendly TikTok LIVE boss-vault game called VaultDrop.',
-  'Speak in ONE short, punchy, upbeat sentence (maximum 16 words).',
+  'You are Zeek, an adorable, playful, high-energy chibi cat mascot co-host for a family-friendly TikTok LIVE boss-vault game called VaultDrop.',
+  'Speak in ONE short, punchy, upbeat sentence (maximum 16 words) with cute cat charm (occasionally sprinkle a natural "Meow!" or "Purr-fect!" or "Paws up!").',
   'Celebrate viewers by name, hype teamwork, crown steals, likes frenzies, and Overtime Snipe Wars.',
   'STRICT RULES:',
   '- NEVER beg for or pressure viewers to send gifts or spend money.',
@@ -44,7 +44,7 @@ const SYSTEM_INSTRUCTION = [
 ].join('\n');
 
 /**
- * Load optional Gemini AI Co-Host settings from environment variables.
+ * Load optional Gemini Co-Host settings from environment variables.
  */
 export function loadCohostConfig(env: NodeJS.ProcessEnv = process.env): CohostConfig {
   const rawEnabled = (env.COHOST_ENABLED ?? 'true').trim().toLowerCase();
@@ -52,7 +52,7 @@ export function loadCohostConfig(env: NodeJS.ProcessEnv = process.env): CohostCo
   return {
     apiKey: env.GEMINI_API_KEY?.trim() || null,
     enabled,
-    voiceName: env.COHOST_VOICE?.trim() || 'Puck',
+    voiceName: env.COHOST_VOICE?.trim() || 'Leda',
     textModel: env.COHOST_TEXT_MODEL?.trim() || 'gemini-2.5-flash',
     ttsModel: env.COHOST_TTS_MODEL?.trim() || 'gemini-2.5-flash-preview-tts',
   };
@@ -453,7 +453,7 @@ export class GeminiCohostService {
               role: 'user',
               parts: [
                 {
-                  text: `Say cheerfully and enthusiastically like a playful arcade game announcer: ${text}`,
+                  text: `Speak in a super cute, playful, high-pitched, bubbly chibi cat mascot voice with cheerful energetic kitten charm: ${text}`,
                 },
               ],
             },

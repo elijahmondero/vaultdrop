@@ -24,12 +24,21 @@
     return Math.max(0, Math.min(1, num));
   }
 
+  function parsePitchParam(name, defaultValue) {
+    const raw = params.get(name);
+    if (raw === null) return defaultValue;
+    const num = Number(raw);
+    if (!Number.isFinite(num)) return defaultValue;
+    return Math.max(0.85, Math.min(1.45, num));
+  }
+
   const mutedAll = parseBoolParam('mute', false);
   let sfxEnabled = !mutedAll && parseBoolParam('sfx', true);
   let bgmEnabled = !mutedAll && parseBoolParam('bgm', true);
   const masterVol = parseVolumeParam('vol', 0.65);
   const bgmBaseVol = parseVolumeParam('bgmVol', 0.36);
   const sfxBaseVol = parseVolumeParam('sfxVol', 0.78);
+  const voicePitch = parsePitchParam('voicePitch', 1.15);
 
   const customFiles = new Set(
     Array.isArray(window.VaultOverlayAudioFiles)
@@ -736,7 +745,8 @@
 
   function speakCohost(payload) {
     if (!payload || typeof payload !== 'object') return;
-    const durationSec = Math.max(2.0, Number(payload.durationSec) || 3.5);
+    const rawDurationSec = Math.max(2.0, Number(payload.durationSec) || 3.5);
+    const durationSec = Math.max(1.8, rawDurationSec / voicePitch);
     const nowMs = Date.now();
     cohostSpeakingUntilMs = nowMs + durationSec * 1000;
     cohostUsingFallbackSpeech = false;
@@ -761,6 +771,10 @@
       try {
         const el = new Audio(payload.audioUrl);
         el.volume = Math.max(0, Math.min(1, masterVol * 0.95));
+        el.preservesPitch = false;
+        if ('mozPreservesPitch' in el) el.mozPreservesPitch = false;
+        if ('webkitPreservesPitch' in el) el.webkitPreservesPitch = false;
+        el.playbackRate = voicePitch;
         const ctx = ensureAudioContext();
         if (ctx && typeof ctx.createMediaElementSource === 'function' && typeof ctx.createAnalyser === 'function') {
           try {
@@ -797,8 +811,8 @@
       try {
         window.speechSynthesis.cancel();
         const utter = new window.SpeechSynthesisUtterance(payload.text.trim());
-        utter.rate = 1.08;
-        utter.pitch = 1.16;
+        utter.rate = 1.1;
+        utter.pitch = 1.45;
         utter.volume = Math.max(0, Math.min(1, masterVol * 0.92));
         const voices = window.speechSynthesis.getVoices ? window.speechSynthesis.getVoices() : [];
         const preferred = voices.find(
