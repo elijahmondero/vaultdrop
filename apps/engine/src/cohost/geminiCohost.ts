@@ -33,7 +33,7 @@ const INJECTION_RE =
 const URL_RE = /(https?:\/\/\S+|www\.\S+|\b[a-z0-9-]+\.(com|net|org|io|gg|nz|co|xyz|tv|me)\b)/gi;
 
 const SYSTEM_INSTRUCTION = [
-  'You are Pip, a cheerful, playful, energetic arcade AI Co-Host for a family-friendly TikTok LIVE boss-vault game called VaultDrop.',
+  'You are Mochi, a cheerful, playful, energetic arcade cat AI Co-Host for a family-friendly TikTok LIVE boss-vault game called VaultDrop.',
   'Speak in ONE short, punchy, upbeat sentence (maximum 16 words).',
   'Celebrate viewers by name, hype teamwork, crown steals, likes frenzies, and Overtime Snipe Wars.',
   'STRICT RULES:',
@@ -405,7 +405,27 @@ export class GeminiCohostService {
         candidates?: Array<{
           content?: { parts?: Array<{ text?: string }> };
         }>;
+        usageMetadata?: {
+          promptTokenCount?: number;
+          candidatesTokenCount?: number;
+          totalTokenCount?: number;
+        };
       };
+      if (json.usageMetadata) {
+        const promptTokens = json.usageMetadata.promptTokenCount ?? 0;
+        const outputTokens = json.usageMetadata.candidatesTokenCount ?? 0;
+        // Gemini 2.5 Flash standard published rates: $0.30/1M input, $2.50/1M output
+        const estCostUsd =
+          Math.round(((promptTokens * 0.3 + outputTokens * 2.5) / 1_000_000) * 1_000_000) / 1_000_000;
+        this.logger.info('accounting', 'Gemini text API usage recorded', {
+          provider: 'google_gemini',
+          model: this.config.textModel,
+          kind: 'cohost_text',
+          promptTokens,
+          outputTokens,
+          estCostUsd,
+        });
+      }
       const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
       const clean = sanitizeForBroadcast(rawText, 150);
       return clean || fallback;
@@ -466,7 +486,28 @@ export class GeminiCohostService {
             }>;
           };
         }>;
+        usageMetadata?: {
+          promptTokenCount?: number;
+          candidatesTokenCount?: number;
+          totalTokenCount?: number;
+        };
       };
+      if (json.usageMetadata) {
+        const promptTokens = json.usageMetadata.promptTokenCount ?? 0;
+        const outputTokens = json.usageMetadata.candidatesTokenCount ?? 0;
+        // Gemini 2.5 Flash TTS published rates: $0.50/1M text input, $10.00/1M audio output tokens
+        const estCostUsd =
+          Math.round(((promptTokens * 0.5 + outputTokens * 10.0) / 1_000_000) * 1_000_000) / 1_000_000;
+        this.logger.info('accounting', 'Gemini TTS API usage recorded', {
+          provider: 'google_gemini',
+          model: this.config.ttsModel,
+          kind: 'cohost_tts',
+          voiceName: this.config.voiceName,
+          promptTokens,
+          outputTokens,
+          estCostUsd,
+        });
+      }
 
       const inline = json.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
       if (!inline?.data) {

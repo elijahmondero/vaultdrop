@@ -941,121 +941,186 @@
       ctx.strokeStyle = isTalking ? '#f59e0b' : '#ffffff';
       ctx.stroke();
     } else {
-      // Built-in Kawaii Co-Host Mascot ("Pip" — pastel buddy with bunny headphones!)
-      // Cute bunny/cat ears on headphones
-      ctx.fillStyle = '#c4b5fd';
-      ctx.strokeStyle = '#6d28d9';
-      ctx.lineWidth = 1.6;
+      // Built-in Kawaii Cat Co-Host Mascot ("Mochi" — creamy pastel kitty with pink ears & golden bell!)
+      // Perky triangular cat ears (back layer)
+      ctx.fillStyle = '#fff5ea';
+      ctx.strokeStyle = '#c08457';
+      ctx.lineWidth = 1.7;
+      ctx.lineJoin = 'round';
+      // Left ear
       ctx.beginPath();
-      ctx.ellipse(cx - 12, drawY - r + 1, 5.5, 9, -0.3, 0, Math.PI * 2);
+      ctx.moveTo(cx - 19, drawY - 10);
+      ctx.lineTo(cx - 17, drawY - r - 9);
+      ctx.lineTo(cx - 4, drawY - r + 2);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
+      // Right ear
       ctx.beginPath();
-      ctx.ellipse(cx + 12, drawY - r + 1, 5.5, 9, 0.3, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-
-      // Inner pink ear tufts
-      ctx.fillStyle = '#fbcfe8';
-      ctx.beginPath();
-      ctx.ellipse(cx - 12, drawY - r + 2, 2.6, 5, -0.3, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.ellipse(cx + 12, drawY - r + 2, 2.6, 5, 0.3, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Headphone ear-cups on sides
-      ctx.fillStyle = '#38bdf8';
-      ctx.strokeStyle = '#0369a1';
-      ctx.lineWidth = 1.4;
-      drawRoundedRect(cx - r - 4, drawY - 7, 7, 14, 3.5);
-      ctx.fill();
-      ctx.stroke();
-      drawRoundedRect(cx + r - 3, drawY - 7, 7, 14, 3.5);
+      ctx.moveTo(cx + 19, drawY - 10);
+      ctx.lineTo(cx + 17, drawY - r - 9);
+      ctx.lineTo(cx + 4, drawY - r + 2);
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Soft creamy-lavender glossy head
+      // Soft strawberry-pink inner cat ears
+      ctx.fillStyle = '#fda4af';
+      ctx.beginPath();
+      ctx.moveTo(cx - 16.5, drawY - 11.5);
+      ctx.lineTo(cx - 15.5, drawY - r - 4.5);
+      ctx.lineTo(cx - 7.5, drawY - r + 1.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(cx + 16.5, drawY - 11.5);
+      ctx.lineTo(cx + 15.5, drawY - r - 4.5);
+      ctx.lineTo(cx + 7.5, drawY - r + 1.5);
+      ctx.closePath();
+      ctx.fill();
+
+      // Plush creamy peach-white kitty head (slightly wider chubby cheeks!)
       const headGrad = ctx.createLinearGradient(cx, drawY - r, cx, drawY + r);
-      headGrad.addColorStop(0, '#fff7ff');
-      headGrad.addColorStop(1, '#e9d5ff');
+      headGrad.addColorStop(0, '#fffdf9');
+      headGrad.addColorStop(1, '#ffe8d6');
       ctx.beginPath();
-      ctx.arc(cx, drawY, r, 0, Math.PI * 2);
+      ctx.ellipse(cx, drawY + 1, r + 1.5, r - 1.5, 0, 0, Math.PI * 2);
       ctx.fillStyle = headGrad;
       ctx.fill();
-      ctx.lineWidth = 2.2;
-      ctx.strokeStyle = isTalking ? '#f59e0b' : '#ffffff';
+      ctx.lineWidth = 2.1;
+      ctx.strokeStyle = isTalking ? '#f59e0b' : '#c08457';
       ctx.stroke();
 
-      // Rosy cheeks
-      ctx.fillStyle = 'rgba(244, 114, 182, 0.42)';
+      // Cute pastel caramel calico forehead patch + forehead stripes
+      ctx.fillStyle = 'rgba(251, 146, 60, 0.36)';
       ctx.beginPath();
-      ctx.ellipse(cx - 11.5, drawY + 3.5, 4.2, 2.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + 9, drawY - 13, 9, 6, 0.35, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#d98a54';
+      ctx.lineWidth = 1.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - 3.5, drawY - r + 3.5);
+      ctx.lineTo(cx - 3.5, drawY - r + 8.5);
+      ctx.moveTo(cx, drawY - r + 2.5);
+      ctx.lineTo(cx, drawY - r + 9);
+      ctx.moveTo(cx + 3.5, drawY - r + 3.5);
+      ctx.lineTo(cx + 3.5, drawY - r + 8.5);
+      ctx.stroke();
+
+      // Rosy strawberry cheeks
+      ctx.fillStyle = 'rgba(251, 113, 133, 0.45)';
+      ctx.beginPath();
+      ctx.ellipse(cx - 12.5, drawY + 4.5, 4.6, 2.7, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.beginPath();
-      ctx.ellipse(cx + 11.5, drawY + 3.5, 4.2, 2.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + 12.5, drawY + 4.5, 4.6, 2.7, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Expressive anime eyes (blink every ~4s, starry on hype/celebrate!)
+      // Tiny cute kitty whiskers on both cheeks
+      ctx.strokeStyle = '#9a6342';
+      ctx.lineWidth = 1.1;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - 16, drawY + 2.5);
+      ctx.lineTo(cx - 25, drawY + 1);
+      ctx.moveTo(cx - 16, drawY + 5.5);
+      ctx.lineTo(cx - 25, drawY + 6.5);
+      ctx.moveTo(cx + 16, drawY + 2.5);
+      ctx.lineTo(cx + 25, drawY + 1);
+      ctx.moveTo(cx + 16, drawY + 5.5);
+      ctx.lineTo(cx + 25, drawY + 6.5);
+      ctx.stroke();
+
+      // Big glossy kawaii anime cat eyes (blinking / starry on hype!)
       const blink = Math.sin(t * 1.45) > 0.965 && !isTalking;
       if (isHype && state.cohostBubble) {
-        drawSparkStar(cx - 8, drawY - 3, 4.6, '#f59e0b');
-        drawSparkStar(cx + 8, drawY - 3, 4.6, '#f59e0b');
+        drawSparkStar(cx - 8.5, drawY - 2, 4.8, '#f59e0b');
+        drawSparkStar(cx + 8.5, drawY - 2, 4.8, '#f59e0b');
       } else if (blink) {
-        ctx.strokeStyle = '#3b1f54';
+        ctx.strokeStyle = '#4a2511';
         ctx.lineWidth = 2;
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(cx - 11, drawY - 3);
-        ctx.lineTo(cx - 5, drawY - 3);
-        ctx.moveTo(cx + 5, drawY - 3);
-        ctx.lineTo(cx + 11, drawY - 3);
+        ctx.arc(cx - 8.5, drawY - 1, 3.6, Math.PI * 1.15, Math.PI * 1.85);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx + 8.5, drawY - 1, 3.6, Math.PI * 1.15, Math.PI * 1.85);
         ctx.stroke();
       } else {
-        ctx.fillStyle = '#2e1065';
+        ctx.fillStyle = '#3b1d0e';
         ctx.beginPath();
-        ctx.arc(cx - 8, drawY - 3, 3.6, 0, Math.PI * 2);
-        ctx.arc(cx + 8, drawY - 3, 3.6, 0, Math.PI * 2);
+        ctx.arc(cx - 8.5, drawY - 2, 4.0, 0, Math.PI * 2);
+        ctx.arc(cx + 8.5, drawY - 2, 4.0, 0, Math.PI * 2);
         ctx.fill();
+        // Big sparkle highlight + tiny lower twinkle
         ctx.fillStyle = '#ffffff';
         ctx.beginPath();
-        ctx.arc(cx - 9.2, drawY - 4.3, 1.3, 0, Math.PI * 2);
-        ctx.arc(cx + 6.8, drawY - 4.3, 1.3, 0, Math.PI * 2);
+        ctx.arc(cx - 9.8, drawY - 3.4, 1.5, 0, Math.PI * 2);
+        ctx.arc(cx + 7.2, drawY - 3.4, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(cx - 7.3, drawY - 0.6, 0.75, 0, Math.PI * 2);
+        ctx.arc(cx + 9.7, drawY - 0.6, 0.75, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // Real-time lip-synced mouth!
+      // Tiny pink triangle kitty nose
+      ctx.fillStyle = '#fb7185';
+      ctx.beginPath();
+      ctx.moveTo(cx - 2.3, drawY + 2.2);
+      ctx.lineTo(cx + 2.3, drawY + 2.2);
+      ctx.lineTo(cx, drawY + 4.4);
+      ctx.closePath();
+      ctx.fill();
+
+      // Real-time lip-synced kitty mouth (happy :3 cat smile when idle, cute pink mouth when speaking!)
       if (isTalking) {
-        const mouthH = Math.max(2.5, 2.5 + talkLevel * 5.8);
-        ctx.fillStyle = '#ec4899';
-        ctx.strokeStyle = '#6d28d9';
-        ctx.lineWidth = 1.3;
+        const mouthH = Math.max(2.6, 2.6 + talkLevel * 5.6);
+        ctx.fillStyle = '#fb7185';
+        ctx.strokeStyle = '#7c2d12';
+        ctx.lineWidth = 1.25;
         ctx.beginPath();
-        ctx.ellipse(cx, drawY + 6.5, 5.2, mouthH, 0, 0, Math.PI * 2);
+        ctx.ellipse(cx, drawY + 8.2, 4.8, mouthH, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       } else {
-        ctx.strokeStyle = '#4c1d95';
-        ctx.lineWidth = 1.8;
+        ctx.strokeStyle = '#5c2d16';
+        ctx.lineWidth = 1.65;
         ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.arc(cx, drawY + 4.5, 4, 0.2 * Math.PI, 0.8 * Math.PI);
+        ctx.arc(cx - 2.8, drawY + 5.6, 2.8, 0.1 * Math.PI, 0.9 * Math.PI);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx + 2.8, drawY + 5.6, 2.8, 0.1 * Math.PI, 0.9 * Math.PI);
         ctx.stroke();
       }
+
+      // Cute pastel ribbon collar + tiny golden kitty bell at chin!
+      ctx.fillStyle = '#f472b6';
+      drawRoundedRect(cx - 10, drawY + r - 3.5, 20, 4.5, 2.2);
+      ctx.fill();
+      ctx.fillStyle = '#fde047';
+      ctx.strokeStyle = '#b45309';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.arc(cx, drawY + r - 0.5, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
     }
 
-    // Transparent AI disclosure badge tucked neatly below mascot
-    drawRoundedRect(cx - 26, 575, 52, 13, 6.5);
-    ctx.fillStyle = 'rgba(237, 233, 254, 0.95)';
+    // Friendly character name pill ("MOCHI • AI") tucked cleanly below mascot
+    drawRoundedRect(cx - 28, 575, 56, 13.5, 6.8);
+    ctx.fillStyle = 'rgba(255, 241, 242, 0.96)';
     ctx.fill();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = '#8b5cf6';
+    ctx.lineWidth = 1.1;
+    ctx.strokeStyle = '#fb7185';
     ctx.stroke();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `800 6.8px ${FONT_UI}`;
-    ctx.fillStyle = '#5b21b6';
-    ctx.fillText('AI CO-HOST', cx, 581.8);
+    ctx.font = `800 7px ${FONT_UI}`;
+    ctx.fillStyle = '#9f1239';
+    ctx.fillText('MOCHI • AI', cx, 582);
     ctx.restore();
   }
 
