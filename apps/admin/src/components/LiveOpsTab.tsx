@@ -759,10 +759,10 @@ export function LiveOpsTab({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="space-y-0.5">
                 <div className="text-xs font-semibold text-[#f3f5f9] flex items-center gap-2">
-                  <span>🐱 Mochi — AI Cat Co-Host (Gemini Voice)</span>
+                  <span>🐱 Zeek — Cat Co-Host (Gemini Voice)</span>
                 </div>
                 <p className="text-[11px] text-[#9aa3b5]">
-                  Cheerful playful hype commentary + lip-synced kitty mascot with anti-troll safety filtering &amp; API usage logging.
+                  Cheerful playful hype commentary + full-body chibi cat mascot with anti-troll safety filtering &amp; API usage logging.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5">
@@ -774,12 +774,12 @@ export function LiveOpsTab({
                       'cohost:on',
                       'cohost_control',
                       { enabled: true },
-                      'Mochi enabled on OBS overlay.',
+                      'Zeek enabled on OBS overlay.',
                     )
                   }
                   className="rounded-md border border-purple-500/45 bg-purple-500/20 hover:bg-purple-500/30 px-2.5 py-1 text-[11px] font-semibold text-purple-200 cursor-pointer disabled:opacity-50"
                 >
-                  🐱 Mochi ON
+                  🐱 Zeek ON
                 </button>
                 <button
                   type="button"
@@ -789,7 +789,7 @@ export function LiveOpsTab({
                       'cohost:off',
                       'cohost_control',
                       { enabled: false },
-                      'Mochi hidden & muted.',
+                      'Zeek hidden & muted.',
                     )
                   }
                   className="rounded-md border border-[#252a38] bg-[#10131b] hover:border-[#363e52] px-2.5 py-1 text-[11px] font-medium text-[#9aa3b5] cursor-pointer disabled:opacity-50"
@@ -804,12 +804,12 @@ export function LiveOpsTab({
                       'cohost:test',
                       'cohost_control',
                       { enabled: true, action: 'test_hype' },
-                      'Triggered Mochi Gemini hype shoutout!',
+                      'Triggered Zeek hype shoutout!',
                     )
                   }
                   className="rounded-md border border-amber-500/40 bg-amber-500/15 hover:bg-amber-500/25 px-2.5 py-1 text-[11px] font-semibold text-amber-200 cursor-pointer disabled:opacity-50"
                 >
-                  ✨ Test Mochi
+                  ✨ Test Zeek
                 </button>
               </div>
             </div>
@@ -819,7 +819,7 @@ export function LiveOpsTab({
                 type="text"
                 value={cohostSayText}
                 onChange={(e) => setCohostSayText(e.target.value)}
-                placeholder="Type a custom announcement for Mochi to speak live..."
+                placeholder="Type a custom announcement for Zeek to speak live..."
                 className="flex-1 rounded-lg border border-[#252a38] bg-[#10131b] px-3 py-1.5 text-xs text-[#f3f5f9] focus:border-purple-500 focus:outline-none"
               />
               <button
@@ -832,7 +832,7 @@ export function LiveOpsTab({
                     'cohost:say',
                     'cohost_control',
                     { enabled: true, action: 'say', text, mood: 'hype' },
-                    `Mochi speaking: "${text}"`,
+                    `Zeek speaking: "${text}"`,
                   );
                 }}
                 className="rounded-lg bg-purple-600 hover:bg-purple-500 px-3.5 py-1.5 text-xs font-semibold text-white cursor-pointer disabled:opacity-50"
