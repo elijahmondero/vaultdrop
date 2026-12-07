@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS vault_runs (
   tier_snapshot TEXT NOT NULL,
   status TEXT NOT NULL CHECK (status IN ('active', 'overtime', 'celebrate', 'completed', 'archived')),
   is_simulated INTEGER NOT NULL DEFAULT 0 CHECK (is_simulated IN (0, 1)),
+  run_mode TEXT NOT NULL DEFAULT 'real' CHECK (run_mode IN ('sandbox', 'beta', 'real')),
   target_hp INTEGER NOT NULL,
   damage_dealt INTEGER NOT NULL DEFAULT 0,
   overtime_coins INTEGER NOT NULL DEFAULT 0,
@@ -124,5 +125,15 @@ export function openVaultDb(dbPath: string): DatabaseSync {
     PRAGMA busy_timeout = 5000;
   `);
   db.exec(SCHEMA_SQL);
+
+  // Idempotent migration for existing local SQLite DB files created before run_mode existed
+  const cols = db.prepare('PRAGMA table_info(vault_runs)').all() as Array<{ name?: string }>;
+  if (!cols.some((c) => c.name === 'run_mode')) {
+    db.exec(
+      "ALTER TABLE vault_runs ADD COLUMN run_mode TEXT NOT NULL DEFAULT 'real' CHECK (run_mode IN ('sandbox', 'beta', 'real'))",
+    );
+    db.exec("UPDATE vault_runs SET run_mode = 'sandbox' WHERE is_simulated = 1");
+  }
+
   return db;
 }

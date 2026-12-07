@@ -29,6 +29,13 @@ interface FulfillmentTabProps {
 }
 
 type FilterOption = PayoutStatus | 'all';
+type ModeFilter = 'all' | 'real' | 'beta';
+
+const MODE_FILTER_PILLS: ReadonlyArray<{ value: ModeFilter; label: string }> = [
+  { value: 'all', label: 'All Live' },
+  { value: 'real', label: 'Real Only' },
+  { value: 'beta', label: 'Beta Only' },
+];
 
 const FILTER_PILLS: ReadonlyArray<{ value: FilterOption; label: string }> = [
   { value: 'pending', label: 'Pending' },
@@ -74,6 +81,7 @@ const STATUS_BADGE: Record<PayoutStatus, { label: string; className: string }> =
 
 export function FulfillmentTab({ settings, onCommandSent }: FulfillmentTabProps) {
   const [filter, setFilter] = useState<FilterOption>('pending');
+  const [modeFilter, setModeFilter] = useState<ModeFilter>('all');
   const [payouts, setPayouts] = useState<WinnerPayoutWithRun[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -356,6 +364,12 @@ export function FulfillmentTab({ settings, onCommandSent }: FulfillmentTabProps)
     }
   };
 
+  const visiblePayouts = payouts.filter((p) => {
+    if (modeFilter === 'all') return true;
+    const effectiveMode = p.runMode ?? (p.vaultCode?.startsWith('BETA-') ? 'beta' : 'real');
+    return effectiveMode === modeFilter;
+  });
+
   return (
     <div className="space-y-4">
       <div className="rounded-xl border border-[#252a38] bg-[#13161f] p-4 flex flex-wrap items-center justify-between gap-3">
@@ -371,6 +385,26 @@ export function FulfillmentTab({ settings, onCommandSent }: FulfillmentTabProps)
                   active
                     ? 'border-blue-500 bg-blue-600 text-white'
                     : 'border-[#252a38] bg-[#10131b] text-[#9aa3b5] hover:border-[#363e52] hover:text-[#f3f5f9]'
+                }`}
+              >
+                {pill.label}
+              </button>
+            );
+          })}
+          <span className="mx-1 h-4 w-px bg-[#252a38]" />
+          {MODE_FILTER_PILLS.map((pill) => {
+            const active = modeFilter === pill.value;
+            return (
+              <button
+                key={pill.value}
+                type="button"
+                onClick={() => setModeFilter(pill.value)}
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                  active
+                    ? pill.value === 'beta'
+                      ? 'border-sky-500 bg-sky-600/25 text-sky-200'
+                      : 'border-emerald-500/60 bg-emerald-600/20 text-emerald-200'
+                    : 'border-[#252a38] bg-[#10131b] text-[#9aa3b5] hover:border-[#363e52]'
                 }`}
               >
                 {pill.label}
@@ -427,7 +461,7 @@ export function FulfillmentTab({ settings, onCommandSent }: FulfillmentTabProps)
           <div className="p-8 text-center text-xs text-[#9aa3b5]">
             Loading fulfillment queue…
           </div>
-        ) : payouts.length === 0 ? (
+        ) : visiblePayouts.length === 0 ? (
           <div className="p-8 text-center text-xs text-[#6c7589]">
             No {filter === 'all' ? '' : `${filter} `}winner payouts found.
           </div>
@@ -447,9 +481,11 @@ export function FulfillmentTab({ settings, onCommandSent }: FulfillmentTabProps)
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#252a38] text-xs">
-                {payouts.map((payout) => {
+                {visiblePayouts.map((payout) => {
                   const roleStyle = ROLE_BADGE[payout.role];
                   const statusStyle = STATUS_BADGE[payout.status];
+                  const isBetaRun =
+                    payout.runMode === 'beta' || Boolean(payout.vaultCode?.startsWith('BETA-'));
 
                   return (
                     <tr
@@ -481,7 +517,14 @@ export function FulfillmentTab({ settings, onCommandSent }: FulfillmentTabProps)
                       </td>
 
                       <td className="py-3 px-3 font-mono text-[#9aa3b5] whitespace-nowrap">
-                        {payout.vaultCode ?? payout.vaultRunId.slice(0, 8)}
+                        <div className="inline-flex items-center gap-1.5">
+                          <span>{payout.vaultCode ?? payout.vaultRunId.slice(0, 8)}</span>
+                          {isBetaRun && (
+                            <span className="rounded border border-sky-500/50 bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
+                              BETA
+                            </span>
+                          )}
+                        </div>
                       </td>
 
                       <td className="py-3 px-3 tabular-nums whitespace-nowrap">

@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
-import type { EngineHeartbeat } from '@vaultdrop/shared';
+import type { AdminSettings, EngineHeartbeat } from '@vaultdrop/shared';
 import { classifyHeartbeat, formatUptime } from '../lib/adminLogic';
 
 interface HealthStripProps {
   heartbeat: EngineHeartbeat | null;
+  settings?: AdminSettings | null;
   lastPolledAtMs: number | null;
 }
 
@@ -33,7 +34,7 @@ const ADAPTER_BADGE_STYLES: Record<
   },
 };
 
-export function HealthStrip({ heartbeat, lastPolledAtMs }: HealthStripProps) {
+export function HealthStrip({ heartbeat, settings, lastPolledAtMs }: HealthStripProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
@@ -76,6 +77,22 @@ export function HealthStrip({ heartbeat, lastPolledAtMs }: HealthStripProps) {
     ? ADAPTER_BADGE_STYLES[heartbeat.tiktokStatus]
     : null;
 
+  const envModeBadge =
+    heartbeat?.adapterMode === 'simulator'
+      ? {
+          label: '🧪 SANDBOX [SIM]',
+          className: 'border-violet-500/50 bg-violet-500/20 text-violet-200',
+        }
+      : settings?.runMode === 'beta'
+        ? {
+            label: '🚧 PROD BETA',
+            className: 'border-sky-500/50 bg-sky-500/20 text-sky-200',
+          }
+        : {
+            label: '🚀 LIVE REAL',
+            className: 'border-emerald-500/50 bg-emerald-500/20 text-emerald-200',
+          };
+
   return (
     <div className="space-y-2.5">
       {health.status === 'offline' && health.bannerText && (
@@ -111,6 +128,12 @@ export function HealthStrip({ heartbeat, lastPolledAtMs }: HealthStripProps) {
           >
             <span className={`h-2 w-2 rounded-full ${trafficPill.dot}`} />
             Engine: {trafficPill.label}
+          </span>
+
+          <span
+            className={`inline-flex items-center rounded-full border px-2.5 py-1 text-[11px] font-bold tracking-wide ${envModeBadge.className}`}
+          >
+            {envModeBadge.label}
           </span>
 
           <span className="rounded-lg border border-[#252a38] bg-[#10131b] px-2.5 py-1 text-xs text-[#9aa3b5] tabular-nums">

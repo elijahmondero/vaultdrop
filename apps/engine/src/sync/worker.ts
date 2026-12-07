@@ -41,7 +41,7 @@ export interface SupabaseTransport {
   subscribeAdminCommands(onCommand: (cmd: AdminCommand) => void): () => void;
   fetchAdminSettings(): Promise<AdminSettings | null>;
   updateAdminSettingsPatch(
-    patch: Partial<Pick<AdminSettings, 'activeSkin' | 'activeTierId'>>,
+    patch: Partial<Pick<AdminSettings, 'activeSkin' | 'activeTierId' | 'runMode'>>,
   ): Promise<void>;
 }
 
@@ -78,6 +78,7 @@ export function toSupabaseVaultRun(run: VaultRun): Record<string, unknown> {
     tier_snapshot: run.tierSnapshot,
     status: run.status,
     is_simulated: run.isSimulated,
+    ...(run.runMode !== undefined ? { run_mode: run.runMode } : {}),
     target_hp: run.targetHp,
     damage_dealt: run.damageDealt,
     overtime_coins: run.overtimeCoins,
@@ -222,6 +223,9 @@ export function fromSupabaseAdminSettings(row: Record<string, unknown>): AdminSe
     celebrateDurationSec: Number(row.celebrate_duration_sec),
     autoRolloverNextVault: Boolean(row.auto_rollover_next_vault),
     allowSameUserDoubleWin: Boolean(row.allow_same_user_double_win),
+    ...(row.run_mode === 'beta' || row.run_mode === 'real'
+      ? { runMode: row.run_mode as 'beta' | 'real' }
+      : {}),
     updatedAt: row.updated_at != null ? String(row.updated_at) : undefined,
   };
 }
@@ -238,7 +242,8 @@ function areAdminSettingsEqual(a: AdminSettings, b: AdminSettings): boolean {
     a.overtimeDurationSec === b.overtimeDurationSec &&
     a.celebrateDurationSec === b.celebrateDurationSec &&
     a.autoRolloverNextVault === b.autoRolloverNextVault &&
-    a.allowSameUserDoubleWin === b.allowSameUserDoubleWin
+    a.allowSameUserDoubleWin === b.allowSameUserDoubleWin &&
+    (a.runMode ?? 'real') === (b.runMode ?? 'real')
   );
 }
 
@@ -363,7 +368,7 @@ export function createSupabaseTransport(
     },
 
     async updateAdminSettingsPatch(
-      patch: Partial<Pick<AdminSettings, 'activeSkin' | 'activeTierId'>>,
+      patch: Partial<Pick<AdminSettings, 'activeSkin' | 'activeTierId' | 'runMode'>>,
     ): Promise<void> {
       const snakePatch: Record<string, unknown> = {};
       if (patch.activeSkin !== undefined) {
@@ -371,6 +376,9 @@ export function createSupabaseTransport(
       }
       if (patch.activeTierId !== undefined) {
         snakePatch.active_tier_id = patch.activeTierId;
+      }
+      if (patch.runMode !== undefined) {
+        snakePatch.run_mode = patch.runMode;
       }
       if (Object.keys(snakePatch).length === 0) {
         return;
@@ -467,6 +475,7 @@ export class SupabaseSyncWorker {
     this.queuedSettingsPatch = {
       activeSkin: patch.activeSkin,
       activeTierId: patch.activeTierId,
+      ...(patch.runMode !== undefined ? { runMode: patch.runMode } : {}),
     };
     if (!this.transport) {
       return;
@@ -766,6 +775,7 @@ export class SupabaseSyncWorker {
           ...remote,
           activeSkin: current.activeSkin,
           activeTierId: current.activeTierId,
+          ...(current.runMode !== undefined ? { runMode: current.runMode } : {}),
         }
       : remote;
 

@@ -192,6 +192,7 @@ export function App() {
         {/* Persistent Observability & Dead-Man Switch Strip */}
         <HealthStrip
           heartbeat={liveOps.heartbeat}
+          settings={liveOps.settings}
           lastPolledAtMs={lastPolledAtMs}
         />
 

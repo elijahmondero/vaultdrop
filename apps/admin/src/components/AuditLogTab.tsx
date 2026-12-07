@@ -1,24 +1,26 @@
 import { useCallback, useEffect, useState } from 'react';
-import type { GiftEvent, VaultRun } from '@vaultdrop/shared';
+import type { GiftEvent, RunMode, VaultRun } from '@vaultdrop/shared';
 import { dateInputToNzIso } from '../lib/accountingView';
 import { fetchGiftAuditLog, fetchRecentVaultRuns } from '../lib/supabase';
 
 const PAGE_SIZE = 25;
 
 type PhaseFilter = 'all' | 'active' | 'overtime';
+type ModeFilter = 'all' | 'real' | 'beta';
 
 export function AuditLogTab() {
   const [handleInput, setHandleInput] = useState('');
   const [debouncedHandle, setDebouncedHandle] = useState('');
   const [vaultRunId, setVaultRunId] = useState<string>('all');
   const [phase, setPhase] = useState<PhaseFilter>('all');
+  const [runModeFilter, setRunModeFilter] = useState<ModeFilter>('all');
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [includeSimulated, setIncludeSimulated] = useState(false);
   const [page, setPage] = useState(1);
 
   const [runs, setRuns] = useState<VaultRun[]>([]);
-  const [rows, setRows] = useState<Array<GiftEvent & { vaultCode?: string }>>([]);
+  const [rows, setRows] = useState<Array<GiftEvent & { vaultCode?: string; runMode?: RunMode }>>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -66,6 +68,7 @@ export function AuditLogTab() {
         handleSearch: debouncedHandle || undefined,
         vaultRunId: vaultRunId === 'all' ? undefined : vaultRunId,
         phase,
+        runModeFilter,
         includeSimulated,
         startIso,
         endIso,
@@ -86,6 +89,7 @@ export function AuditLogTab() {
     debouncedHandle,
     vaultRunId,
     phase,
+    runModeFilter,
     includeSimulated,
     startDate,
     endDate,
@@ -105,6 +109,7 @@ export function AuditLogTab() {
     setDebouncedHandle('');
     setVaultRunId('all');
     setPhase('all');
+    setRunModeFilter('all');
     setStartDate('');
     setEndDate('');
     setIncludeSimulated(false);
@@ -199,24 +204,47 @@ export function AuditLogTab() {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#252a38] pt-3">
-          <label className="inline-flex items-center gap-2 text-xs text-[#f3f5f9] cursor-pointer">
-            <input
-              type="checkbox"
-              checked={includeSimulated}
-              onChange={(e) => {
-                setIncludeSimulated(e.target.checked);
-                setPage(1);
-              }}
-              className="h-4 w-4 rounded border-[#252a38] bg-[#10131b] accent-violet-500"
-            />
-            <span>
-              Include <span className="font-bold text-violet-300">[SIM]</span>{' '}
-              simulated events
-            </span>
-            <span className="text-[11px] text-[#6c7589]">
-              (default OFF — never counted in IRD totals)
-            </span>
-          </label>
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="inline-flex items-center gap-1">
+              {(['all', 'real', 'beta'] as const).map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => {
+                    setRunModeFilter(m);
+                    setPage(1);
+                  }}
+                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                    runModeFilter === m
+                      ? m === 'beta'
+                        ? 'border-sky-500 bg-sky-600/25 text-sky-200'
+                        : 'border-emerald-500/60 bg-emerald-600/20 text-emerald-200'
+                      : 'border-[#252a38] bg-[#10131b] text-[#9aa3b5] hover:border-[#363e52]'
+                  }`}
+                >
+                  {m === 'all' ? 'All Live' : m === 'real' ? 'Real Only' : 'Beta Only'}
+                </button>
+              ))}
+            </div>
+            <label className="inline-flex items-center gap-2 text-xs text-[#f3f5f9] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={includeSimulated}
+                onChange={(e) => {
+                  setIncludeSimulated(e.target.checked);
+                  setPage(1);
+                }}
+                className="h-4 w-4 rounded border-[#252a38] bg-[#10131b] accent-violet-500"
+              />
+              <span>
+                Include <span className="font-bold text-violet-300">[SIM]</span>{' '}
+                simulated events
+              </span>
+              <span className="text-[11px] text-[#6c7589]">
+                (default OFF — never counted in IRD totals)
+              </span>
+            </label>
+          </div>
 
           <div className="flex items-center gap-2">
             <button
@@ -286,7 +314,14 @@ export function AuditLogTab() {
                     </td>
 
                     <td className="py-2.5 px-3 font-mono text-[#9aa3b5] whitespace-nowrap">
-                      {row.vaultCode ?? row.vaultRunId.slice(0, 8)}
+                      <div className="inline-flex items-center gap-1.5">
+                        <span>{row.vaultCode ?? row.vaultRunId.slice(0, 8)}</span>
+                        {(row.runMode === 'beta' || row.vaultCode?.startsWith('BETA-')) && (
+                          <span className="rounded border border-sky-500/50 bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold text-sky-200">
+                            BETA
+                          </span>
+                        )}
+                      </div>
                     </td>
 
                     <td className="py-2.5 px-3 font-semibold text-[#f3f5f9] whitespace-nowrap">

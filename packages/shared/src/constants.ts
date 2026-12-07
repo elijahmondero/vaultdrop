@@ -120,6 +120,13 @@ export const ALL_DEFAULT_TIERS: Record<string, VaultTier> = {
   ...DEFAULT_TIERS,
 };
 
+/** Tiers permitted while Production Beta Testing Mode is active (safe soft-launch). */
+export const BETA_ALLOWED_TIER_IDS: ReadonlyArray<string> = [
+  'likes_warmup',
+  'rose_trial',
+  'galaxy',
+];
+
 export const DEFAULT_ADMIN_SETTINGS: AdminSettings = {
   id: 1,
   nzdPerUsd: 1.86,

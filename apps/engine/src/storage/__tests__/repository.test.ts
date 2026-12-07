@@ -22,6 +22,7 @@ function makeRun(overrides: Partial<VaultRun> = {}): VaultRun {
     tierSnapshot: DEFAULT_TIERS.galaxy,
     status: 'active',
     isSimulated: false,
+    runMode: overrides.isSimulated ? 'sandbox' : 'real',
     targetHp: DEFAULT_TIERS.galaxy.targetHp,
     damageDealt: 0,
     overtimeCoins: 0,

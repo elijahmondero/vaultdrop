@@ -180,6 +180,7 @@
     skin: 'christmas',
     phase: 'active',
     isSimulated: false,
+    runMode: 'real',
     targetHp: 2600,
     damageDealt: 0,
     overtimeCoins: 0,
@@ -329,6 +330,7 @@
     state.skin = THEMES[snap.skin] ? snap.skin : 'christmas';
     state.phase = snap.phase || 'active';
     state.isSimulated = Boolean(snap.isSimulated);
+    state.runMode = snap.runMode || (state.isSimulated ? 'sandbox' : 'real');
     state.targetHp = Math.max(1, Number(snap.targetHp) || 1);
     state.damageDealt = Math.max(0, Number(snap.damageDealt) || 0);
     state.overtimeCoins = Math.max(0, Number(snap.overtimeCoins) || 0);
@@ -1357,25 +1359,27 @@
   }
 
   function drawSandboxBadge() {
-    if (!state.isSimulated) {
+    const mode = state.runMode || (state.isSimulated ? 'sandbox' : 'real');
+    if (mode !== 'sandbox' && mode !== 'beta') {
       return;
     }
+    const isBeta = mode === 'beta';
     // Neatly tucked at left of crowd-pill row so it never touches the header title
     const bx = 18;
     const by = 195;
-    const bw = 58;
+    const bw = isBeta ? 46 : 58;
     const bh = 16;
     drawRoundedRect(bx, by, bw, bh, 8);
-    ctx.fillStyle = '#fff3c4';
+    ctx.fillStyle = isBeta ? '#e0f2fe' : '#fff3c4';
     ctx.fill();
     ctx.lineWidth = 1.2;
-    ctx.strokeStyle = '#f59e0b';
+    ctx.strokeStyle = isBeta ? '#0284c7' : '#f59e0b';
     ctx.stroke();
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.font = `800 8px ${FONT_UI}`;
-    ctx.fillStyle = '#92400e';
-    ctx.fillText('SANDBOX', bx + bw / 2, by + bh / 2 + 0.5);
+    ctx.fillStyle = isBeta ? '#075985' : '#92400e';
+    ctx.fillText(isBeta ? 'BETA' : 'SANDBOX', bx + bw / 2, by + bh / 2 + 0.5);
   }
 
   function drawCandyBar(x, y, w, h, ratio, gradColors, t) {

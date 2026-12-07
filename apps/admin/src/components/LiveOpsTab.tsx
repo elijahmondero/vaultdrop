@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   ALL_DEFAULT_TIERS,
+  BETA_ALLOWED_TIER_IDS,
   type AdapterMode,
   type AdminCommand,
   type AdminSettings,
@@ -129,6 +130,43 @@ export function LiveOpsTab({
   }, [heartbeat?.adapterMode]);
 
   const isSimulatorActive = heartbeat?.adapterMode === 'simulator';
+  const liveRunMode: 'beta' | 'real' = settings?.runMode === 'beta' ? 'beta' : 'real';
+  const isProdBeta = !isSimulatorActive && liveRunMode === 'beta';
+  const isProdReal = !isSimulatorActive && liveRunMode === 'real';
+
+  const handleSelectEnvironmentMode = async (target: 'sandbox' | 'beta' | 'real') => {
+    setBusyAction(`env:${target}`);
+    setFeedback(null);
+    try {
+      if (target === 'sandbox') {
+        await sendAdminCommand('switch_adapter', { mode: 'simulator' });
+        setFeedback({
+          type: 'ok',
+          text: 'Switched to Sandbox [SIM]: local-only test gifts, zero Supabase or IRD impact.',
+        });
+      } else {
+        await sendAdminCommand('set_run_mode', { mode: target });
+        if (isSimulatorActive) {
+          await sendAdminCommand('switch_adapter', { mode: 'tiktok_connector' });
+        }
+        setFeedback({
+          type: 'ok',
+          text:
+            target === 'beta'
+              ? 'Switched to Production Beta: real TikTok Live with BETA overlay badge, capped to Free Likes / 1-Coin Rose / Galaxy, tagged BETA in Supabase & included in IRD.'
+              : 'Switched to Real Production: real TikTok Live with all 7 tiers unlocked up to TTU.',
+        });
+      }
+      await onRefresh();
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Failed to switch mode.',
+      });
+    } finally {
+      setBusyAction(null);
+    }
+  };
 
   const dispatchCommand = async (
     actionKey: string,
@@ -251,6 +289,15 @@ export function LiveOpsTab({
             <div className="rounded-lg border border-violet-500/40 bg-violet-500/10 px-3 py-2 text-xs text-violet-200">
               <strong>[SIM] Sandbox Active:</strong> Local OBS overlay is running in
               isolated simulator mode. Real vault progress below is safely paused.
+            </div>
+          )}
+
+          {isProdBeta && (
+            <div className="rounded-lg border border-sky-500/40 bg-sky-500/10 px-3 py-2 text-xs text-sky-200">
+              <strong>🚧 Production Beta Active:</strong> Connected to real TikTok
+              Live with a <strong>BETA</strong> badge on OBS. High tiers (Whale–TTU)
+              are locked; real coins are tagged <code>BETA</code> in Supabase and
+              included in NZ IRD totals.
             </div>
           )}
 
@@ -392,6 +439,65 @@ export function LiveOpsTab({
             )}
           </div>
 
+          {/* 3-Mode Environment Switcher: Sandbox [SIM] · Production Beta · Real Production */}
+          <div className="space-y-2 rounded-xl border border-[#252a38] bg-[#10131b] p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="text-xs font-semibold text-[#f3f5f9]">
+                Stream Environment Mode
+              </div>
+              <span className="text-[11px] text-[#6c7589]">
+                Safe progression: Sandbox → Beta → Real
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() => void handleSelectEnvironmentMode('sandbox')}
+                className={`rounded-lg border px-3 py-2.5 text-left transition-colors cursor-pointer disabled:opacity-50 ${
+                  isSimulatorActive
+                    ? 'border-violet-500 bg-violet-600/25 text-violet-100'
+                    : 'border-[#252a38] bg-[#13161f] text-[#9aa3b5] hover:border-violet-500/40'
+                }`}
+              >
+                <div className="text-xs font-bold">🧪 Sandbox [SIM]</div>
+                <div className="text-[10px] opacity-80 mt-0.5">
+                  Fake gifts · Local SQLite only · Zero IRD
+                </div>
+              </button>
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() => void handleSelectEnvironmentMode('beta')}
+                className={`rounded-lg border px-3 py-2.5 text-left transition-colors cursor-pointer disabled:opacity-50 ${
+                  isProdBeta
+                    ? 'border-sky-500 bg-sky-600/25 text-sky-100'
+                    : 'border-[#252a38] bg-[#13161f] text-[#9aa3b5] hover:border-sky-500/40'
+                }`}
+              >
+                <div className="text-xs font-bold">🚧 Production Beta</div>
+                <div className="text-[10px] opacity-80 mt-0.5">
+                  Real TikTok · BETA badge · Max Galaxy
+                </div>
+              </button>
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() => void handleSelectEnvironmentMode('real')}
+                className={`rounded-lg border px-3 py-2.5 text-left transition-colors cursor-pointer disabled:opacity-50 ${
+                  isProdReal
+                    ? 'border-emerald-500 bg-emerald-600/25 text-emerald-100'
+                    : 'border-[#252a38] bg-[#13161f] text-[#9aa3b5] hover:border-emerald-500/40'
+                }`}
+              >
+                <div className="text-xs font-bold">🚀 Real Production</div>
+                <div className="text-[10px] opacity-80 mt-0.5">
+                  Real TikTok · All 7 tiers up to TTU
+                </div>
+              </button>
+            </div>
+          </div>
+
           {/* Seasonal Skin Swap */}
           <div className="space-y-2">
             <div className="text-xs font-medium text-[#9aa3b5]">
@@ -438,13 +544,18 @@ export function LiveOpsTab({
                   onChange={(e) => setSelectedTierId(e.target.value)}
                   className="flex-1 rounded-lg border border-[#252a38] bg-[#10131b] px-3 py-2 text-xs text-[#f3f5f9] focus:border-blue-500 focus:outline-none"
                 >
-                  {availableTiers.map((tier) => (
-                    <option key={tier.id} value={tier.id}>
-                      {tier.name} ({tier.targetHp.toLocaleString('en-US')}{' '}
-                      {tier.damageMode === 'likes_only' ? 'Likes' : 'HP'}
-                      {DAMAGE_MODE_TAG[tier.damageMode ?? 'all_gifts']})
-                    </option>
-                  ))}
+                  {availableTiers.map((tier) => {
+                    const lockedInBeta =
+                      isProdBeta && !BETA_ALLOWED_TIER_IDS.includes(tier.id);
+                    return (
+                      <option key={tier.id} value={tier.id} disabled={lockedInBeta}>
+                        {tier.name} ({tier.targetHp.toLocaleString('en-US')}{' '}
+                        {tier.damageMode === 'likes_only' ? 'Likes' : 'HP'}
+                        {DAMAGE_MODE_TAG[tier.damageMode ?? 'all_gifts']})
+                        {lockedInBeta ? ' — 🔒 Real Mode Only' : ''}
+                      </option>
+                    );
+                  })}
                 </select>
                 <button
                   type="button"

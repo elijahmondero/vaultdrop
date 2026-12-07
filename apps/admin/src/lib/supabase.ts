@@ -12,6 +12,7 @@ import type {
   HeartbeatTikTokStatus,
   PayoutRole,
   PayoutStatus,
+  RunMode,
   SkinKey,
   VaultPhase,
   VaultRun,
@@ -127,6 +128,9 @@ export function fromSupabaseAdminSettings(row: Record<string, unknown>): AdminSe
     celebrateDurationSec: Number(row.celebrate_duration_sec),
     autoRolloverNextVault: Boolean(row.auto_rollover_next_vault),
     allowSameUserDoubleWin: Boolean(row.allow_same_user_double_win),
+    ...(row.run_mode === 'beta' || row.run_mode === 'real'
+      ? { runMode: row.run_mode as 'beta' | 'real' }
+      : {}),
     updatedAt: row.updated_at != null ? String(row.updated_at) : undefined,
   };
 }
@@ -150,6 +154,7 @@ export function toSupabaseAdminSettings(
     celebrate_duration_sec: settings.celebrateDurationSec,
     auto_rollover_next_vault: settings.autoRolloverNextVault,
     allow_same_user_double_win: settings.allowSameUserDoubleWin,
+    ...(settings.runMode !== undefined ? { run_mode: settings.runMode } : {}),
     ...(settings.updatedAt !== undefined ? { updated_at: settings.updatedAt } : {}),
   };
 }
@@ -189,6 +194,9 @@ export function fromSupabaseVaultRun(row: Record<string, unknown>): VaultRun {
     tierSnapshot: normalizeTierSnapshot(row.tier_snapshot),
     status: String(row.status) as VaultPhase,
     isSimulated: Boolean(row.is_simulated),
+    ...(row.run_mode === 'sandbox' || row.run_mode === 'beta' || row.run_mode === 'real'
+      ? { runMode: row.run_mode as RunMode }
+      : {}),
     targetHp: Number(row.target_hp),
     damageDealt: Number(row.damage_dealt),
     overtimeCoins: Number(row.overtime_coins),
@@ -220,6 +228,7 @@ export function toSupabaseVaultRun(run: VaultRun): Record<string, unknown> {
     tier_snapshot: run.tierSnapshot,
     status: run.status,
     is_simulated: run.isSimulated,
+    ...(run.runMode !== undefined ? { run_mode: run.runMode } : {}),
     target_hp: run.targetHp,
     damage_dealt: run.damageDealt,
     overtime_coins: run.overtimeCoins,
@@ -379,6 +388,7 @@ export interface LiveOpsState {
 export type WinnerPayoutWithRun = WinnerPayout & {
   vaultCode?: string;
   runIsSimulated?: boolean;
+  runMode?: RunMode;
 };
 
 /**
@@ -564,7 +574,7 @@ export async function fetchWinnerPayouts(options?: {
   const client = getSupabaseClient();
   let query = client
     .from('winner_payouts')
-    .select('*, vault_runs(vault_code, is_simulated)')
+    .select('*, vault_runs(vault_code, is_simulated, run_mode)')
     .order('created_at', { ascending: false });
 
   if (options?.status && options.status !== 'all') {
@@ -593,6 +603,10 @@ export async function fetchWinnerPayouts(options?: {
       ...fromSupabaseWinnerPayout(row),
       vaultCode: relObj.vault_code != null ? String(relObj.vault_code) : undefined,
       runIsSimulated,
+      runMode:
+        relObj.run_mode === 'beta' || relObj.run_mode === 'real' || relObj.run_mode === 'sandbox'
+          ? (relObj.run_mode as RunMode)
+          : undefined,
     });
   }
 
@@ -665,6 +679,9 @@ export function toSupabaseAdminSettingsPatch(
   }
   if (patch.allowSameUserDoubleWin !== undefined) {
     mapped.allow_same_user_double_win = patch.allowSameUserDoubleWin;
+  }
+  if (patch.runMode !== undefined) {
+    mapped.run_mode = patch.runMode;
   }
   if (patch.updatedAt !== undefined) mapped.updated_at = patch.updatedAt;
   return mapped;
@@ -810,13 +827,14 @@ export async function fetchGiftAuditLog(params: {
   handleSearch?: string;
   vaultRunId?: string;
   phase?: 'active' | 'overtime' | 'all';
+  runModeFilter?: 'all' | 'real' | 'beta';
   includeSimulated?: boolean;
   startIso?: string;
   endIso?: string;
   page: number;
   pageSize: number;
 }): Promise<{
-  rows: Array<GiftEvent & { vaultCode?: string }>;
+  rows: Array<GiftEvent & { vaultCode?: string; runMode?: RunMode }>;
   totalCount: number;
 }> {
   const client = getSupabaseClient();
@@ -825,15 +843,23 @@ export async function fetchGiftAuditLog(params: {
   const from = (safePage - 1) * safePageSize;
   const to = from + safePageSize - 1;
 
+  const selectJoin =
+    params.runModeFilter && params.runModeFilter !== 'all'
+      ? '*, vault_runs!inner(vault_code, run_mode)'
+      : '*, vault_runs(vault_code, run_mode)';
+
   let query = client
     .from('gift_events')
-    .select('*, vault_runs(vault_code)', { count: 'exact' })
+    .select(selectJoin, { count: 'exact' })
     .order('occurred_at', { ascending: false })
     .order('id', { ascending: false })
     .range(from, to);
 
   if (!params.includeSimulated) {
     query = query.eq('is_simulated', false);
+  }
+  if (params.runModeFilter && params.runModeFilter !== 'all') {
+    query = query.eq('vault_runs.run_mode', params.runModeFilter);
   }
   if (params.vaultRunId && params.vaultRunId !== 'all') {
     query = query.eq('vault_run_id', params.vaultRunId);
@@ -864,6 +890,10 @@ export async function fetchGiftAuditLog(params: {
     return {
       ...fromSupabaseGiftEvent(row),
       vaultCode: relObj.vault_code != null ? String(relObj.vault_code) : undefined,
+      runMode:
+        relObj.run_mode === 'beta' || relObj.run_mode === 'real' || relObj.run_mode === 'sandbox'
+          ? (relObj.run_mode as RunMode)
+          : undefined,
     };
   });
 

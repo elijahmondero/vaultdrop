@@ -1324,4 +1324,80 @@ describe('VaultEngine', () => {
     engine.tick(nowMs);
     expect(engine.getOverlaySnapshot().tierId).toBe('rose_trial');
   });
+
+  it('enforces Production Beta soft-launch tier cap (Free Likes, 1-Coin Rose, Galaxy), BETA-### codes, and safe switching to Real mode', () => {
+    let nowMs = Date.parse('2026-12-06T12:00:00.000Z');
+    const { db, repo } = createRepo();
+    const engine = new VaultEngine(
+      repo,
+      ALL_DEFAULT_TIERS,
+      makeSettings({
+        activeTierId: 'whale',
+        overtimeDurationSec: 10,
+        celebrateDurationSec: 5,
+        autoRolloverNextVault: true,
+      }),
+      { now: () => nowMs },
+    );
+    engine.hydrate();
+
+    expect(engine.getOverlaySnapshot().runMode).toBe('real');
+    expect(engine.getOverlaySnapshot().tierId).toBe('whale');
+
+    // Switch untouched 0-damage live run into Production Beta -> steps down to Galaxy & tags BETA-001
+    engine.applyAdminCommand(makeCommand('set_run_mode', { mode: 'beta' }));
+    const betaSnap = engine.getOverlaySnapshot();
+    expect(betaSnap.runMode).toBe('beta');
+    expect(betaSnap.vaultCode).toBe('BETA-001');
+    expect(betaSnap.tierId).toBe('galaxy');
+    expect(engine.getSettings().runMode).toBe('beta');
+
+    // High tiers are locked in Production Beta
+    expect(() =>
+      engine.applyAdminCommand(makeCommand('queue_tier', { tierId: 'whale' })),
+    ).toThrow(/Production Beta/i);
+    expect(() =>
+      engine.applyAdminCommand(makeCommand('start_next_vault', { tierId: 'ttu' })),
+    ).toThrow(/Production Beta/i);
+
+    // Auto-Ladder in Beta caps at Galaxy (does not queue Whale)
+    engine.applyAdminCommand(makeCommand('queue_tier', { scalingMode: 'ladder' }));
+    expect(engine.getOverlaySnapshot().queuedTierId).toBeNull();
+
+    // Real TikTok gift during Beta is synced to outbox for NZ IRD compliance (isSimulated = false)
+    engine.ingestGift(
+      makeGiftInput({
+        tiktokUserId: 'uBetaFan',
+        handle: '@betafan',
+        unitCoins: 2600,
+        occurredAt: new Date(nowMs),
+      }),
+    );
+    expect(repo.countPendingOutbox()).toBeGreaterThan(0);
+
+    // Switching to Real mode mid-round preserves current BETA-001 audit tag, then opens Real VD-002 on rollover
+    engine.applyAdminCommand(makeCommand('set_run_mode', { mode: 'real' }));
+    expect(engine.getActiveRun(false).vaultCode).toBe('BETA-001');
+    expect(engine.getActiveRun(false).runMode).toBe('beta');
+
+    nowMs += 11_000;
+    engine.tick(nowMs); // overtime -> celebrate
+    nowMs += 6_000;
+    engine.tick(nowMs); // celebrate -> Real mode next vault!
+
+    const realNext = engine.getOverlaySnapshot();
+    expect(realNext.runMode).toBe('real');
+    expect(realNext.vaultCode).toBe('VD-002');
+    // Now Whale & TTU are unlocked!
+    expect(() =>
+      engine.applyAdminCommand(makeCommand('queue_tier', { tierId: 'ttu' })),
+    ).not.toThrow();
+    expect(engine.getOverlaySnapshot().tierId).toBe('ttu');
+
+    // Verify BETA-001 persisted with run_mode='beta' in SQLite
+    const betaRow = db
+      .prepare("SELECT vault_code, run_mode FROM vault_runs WHERE vault_code = 'BETA-001'")
+      .get() as { vault_code: string; run_mode: string };
+    expect(betaRow).toEqual({ vault_code: 'BETA-001', run_mode: 'beta' });
+  });
 });

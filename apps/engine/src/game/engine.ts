@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events';
 import crypto from 'node:crypto';
 import {
+  BETA_ALLOWED_TIER_IDS,
   round2,
   type AdapterMode,
   type AdminCommand,
@@ -9,6 +10,7 @@ import {
   type GiftEvent,
   type OverlayDeltaEvent,
   type OverlaySnapshot,
+  type RunMode,
   type SkinKey,
   type TierScalingMode,
   type VaultPhase,
@@ -54,6 +56,7 @@ type ActiveHitEntry = {
 export type EngineSettingsChangedEvent = {
   activeSkin: SkinKey;
   activeTierId: string;
+  runMode?: 'beta' | 'real';
 };
 
 type SlotState = {
@@ -78,6 +81,8 @@ type SlotState = {
 const VALID_SKINS = new Set<SkinKey>(['christmas', 'newyear', 'cyber']);
 const VALID_ADAPTERS = new Set<AdapterMode>(['tiktok_connector', 'tikfinity', 'simulator']);
 const VALID_SCALING_MODES = new Set<TierScalingMode>(['manual', 'ladder', 'smart']);
+const VALID_LIVE_RUN_MODES = new Set<'beta' | 'real'>(['beta', 'real']);
+const BETA_ALLOWED_SET = new Set<string>(BETA_ALLOWED_TIER_IDS);
 const MAX_VERIFIED_TICKER = 5;
 const FRENZY_DURATION_SEC = 6.0;
 const LIKES_PER_FRENZY = 1000;
@@ -136,8 +141,9 @@ function cloneRun(run: VaultRun): VaultRun {
   };
 }
 
-function formatVaultCode(num: number, isSimulated: boolean): string {
-  return `${isSimulated ? 'SIM' : 'VD'}-${String(num).padStart(3, '0')}`;
+function formatVaultCode(num: number, runMode: RunMode): string {
+  const prefix = runMode === 'sandbox' ? 'SIM' : runMode === 'beta' ? 'BETA' : 'VD';
+  return `${prefix}-${String(num).padStart(3, '0')}`;
 }
 
 function isSameRaider(
@@ -193,10 +199,27 @@ export class VaultEngine extends EventEmitter {
     this.emit('overlay_event', event);
   }
 
+  private getLiveRunMode(): 'beta' | 'real' {
+    return this.settings.runMode === 'beta' ? 'beta' : 'real';
+  }
+
+  private getSlotRunMode(slot: SlotState): RunMode {
+    if (slot.isSimulated) return 'sandbox';
+    return slot.run.runMode ?? this.getLiveRunMode();
+  }
+
+  private isTierAllowedForSlot(slot: SlotState, tierId: string): boolean {
+    if (slot.isSimulated || this.getLiveRunMode() !== 'beta') {
+      return true;
+    }
+    return BETA_ALLOWED_SET.has(tierId);
+  }
+
   private emitSettingsChanged(): void {
     this.emit('settings_changed', {
       activeSkin: this.settings.activeSkin,
       activeTierId: this.settings.activeTierId,
+      ...(this.settings.runMode !== undefined ? { runMode: this.settings.runMode } : {}),
     } satisfies EngineSettingsChangedEvent);
   }
 
@@ -215,9 +238,9 @@ export class VaultEngine extends EventEmitter {
     return this.isSandboxMode() ? this.ensureSandboxSlot() : this.requireHydratedLiveSlot();
   }
 
-  private getOrderedActiveTiers(): VaultTier[] {
+  private getOrderedActiveTiers(slot?: SlotState): VaultTier[] {
     return Object.values(this.tiers)
-      .filter((t) => t.isActive)
+      .filter((t) => t.isActive && (!slot || this.isTierAllowedForSlot(slot, t.id)))
       .sort((a, b) => a.sortOrder - b.sortOrder);
   }
 
@@ -225,8 +248,8 @@ export class VaultEngine extends EventEmitter {
     return TIER_MIN_VIEWERS[tierId] ?? 0;
   }
 
-  private getNextLadderTier(currentTierId: string): VaultTier | null {
-    const ordered = this.getOrderedActiveTiers();
+  private getNextLadderTier(currentTierId: string, slot?: SlotState): VaultTier | null {
+    const ordered = this.getOrderedActiveTiers(slot);
     const idx = ordered.findIndex((t) => t.id === currentTierId);
     if (idx < 0 || idx + 1 >= ordered.length) {
       return null;
@@ -234,8 +257,12 @@ export class VaultEngine extends EventEmitter {
     return { ...ordered[idx + 1] };
   }
 
-  private getPreviousTier(currentTierId: string, floorTierId: string): VaultTier | null {
-    const ordered = this.getOrderedActiveTiers();
+  private getPreviousTier(
+    currentTierId: string,
+    floorTierId: string,
+    slot?: SlotState,
+  ): VaultTier | null {
+    const ordered = this.getOrderedActiveTiers(slot);
     const idx = ordered.findIndex((t) => t.id === currentTierId);
     const floorIdx = Math.max(0, ordered.findIndex((t) => t.id === floorTierId));
     if (idx <= floorIdx || idx <= 0) {
@@ -271,7 +298,7 @@ export class VaultEngine extends EventEmitter {
       slot.run.crackedAt != null && uniqueGifters <= 2 && currentTier.sortOrder >= 1;
 
     if (viewerTooLow || roundTooSlow || tooFewGifters) {
-      const lower = this.getPreviousTier(currentId, slot.scaleFloorTierId);
+      const lower = this.getPreviousTier(currentId, slot.scaleFloorTierId, slot);
       if (lower) {
         return lower;
       }
@@ -279,7 +306,7 @@ export class VaultEngine extends EventEmitter {
     }
 
     // 2. Scale UP if vault cleared strongly and meets next tier's viewer floor
-    const next = this.getNextLadderTier(currentId);
+    const next = this.getNextLadderTier(currentId, slot);
     if (!next) {
       return null;
     }
@@ -298,10 +325,12 @@ export class VaultEngine extends EventEmitter {
 
   private resolveEffectiveAutoNextTier(slot: SlotState, nowMs: number): VaultTier | null {
     if (slot.queuedTierId) {
-      return this.tiers[slot.queuedTierId] ? { ...this.tiers[slot.queuedTierId] } : null;
+      return this.tiers[slot.queuedTierId] && this.isTierAllowedForSlot(slot, slot.queuedTierId)
+        ? { ...this.tiers[slot.queuedTierId] }
+        : null;
     }
     if (slot.tierScalingMode === 'ladder') {
-      return this.getNextLadderTier(slot.run.tierId);
+      return this.getNextLadderTier(slot.run.tierId, slot);
     }
     if (slot.tierScalingMode === 'smart') {
       return this.computeSmartNextTier(slot, nowMs);
@@ -309,10 +338,16 @@ export class VaultEngine extends EventEmitter {
     return null;
   }
 
-  private resolveTierOrDefault(tierId: string): VaultTier {
+  private resolveTierOrDefault(tierId: string, isSimulated = false): VaultTier {
     const direct = this.tiers[tierId];
-    if (direct) {
+    if (direct && (isSimulated || this.getLiveRunMode() !== 'beta' || BETA_ALLOWED_SET.has(direct.id))) {
       return { ...direct };
+    }
+    if (!isSimulated && this.getLiveRunMode() === 'beta') {
+      const betaDefault = this.tiers.galaxy ?? this.tiers.rose_trial ?? this.tiers.likes_warmup;
+      if (betaDefault) {
+        return { ...betaDefault };
+      }
     }
     const first = Object.values(this.tiers)[0];
     if (!first) {
@@ -321,9 +356,14 @@ export class VaultEngine extends EventEmitter {
     return { ...first };
   }
 
-  private requireTier(tierId: unknown): VaultTier {
+  private requireTier(tierId: unknown, slot?: SlotState): VaultTier {
     if (typeof tierId !== 'string' || !(tierId in this.tiers)) {
       throw new Error(`Unknown vault tier: ${String(tierId)}`);
+    }
+    if (slot && !this.isTierAllowedForSlot(slot, tierId)) {
+      throw new Error(
+        `Tier "${tierId}" is locked in Production Beta mode (allowed: Free Likes, 1-Coin Rose, Galaxy). Switch to Real Mode to unlock higher tiers.`,
+      );
     }
     return { ...this.tiers[tierId] };
   }
@@ -331,12 +371,13 @@ export class VaultEngine extends EventEmitter {
   private nextVaultCode(isSimulated: boolean): string {
     if (isSimulated) {
       this.sandboxVaultSeq += 1;
-      return formatVaultCode(this.sandboxVaultSeq, true);
+      return formatVaultCode(this.sandboxVaultSeq, 'sandbox');
     }
-    return formatVaultCode(this.repo.getNextVaultNumber(), false);
+    return formatVaultCode(this.repo.getNextVaultNumber(), this.getLiveRunMode());
   }
 
   private buildFreshRun(tier: VaultTier, isSimulated: boolean, nowMs: number): VaultRun {
+    const runMode: RunMode = isSimulated ? 'sandbox' : this.getLiveRunMode();
     return {
       id: crypto.randomUUID(),
       vaultCode: this.nextVaultCode(isSimulated),
@@ -344,6 +385,7 @@ export class VaultEngine extends EventEmitter {
       tierSnapshot: { ...tier },
       status: 'active',
       isSimulated,
+      runMode,
       targetHp: tier.targetHp,
       damageDealt: 0,
       overtimeCoins: 0,
@@ -933,7 +975,7 @@ export class VaultEngine extends EventEmitter {
         idleElapsedSec >= VIEWER_DROP_GRACE_SEC;
 
       if (idleElapsedSec >= idleThresholdSec || viewerDroppedIdle) {
-        const lowerTier = this.getPreviousTier(slot.run.tierId, slot.scaleFloorTierId);
+        const lowerTier = this.getPreviousTier(slot.run.tierId, slot.scaleFloorTierId, slot);
         if (lowerTier) {
           const nowIso = new Date(effectiveNowMs).toISOString();
           slot.run = {
@@ -1031,7 +1073,7 @@ export class VaultEngine extends EventEmitter {
           this.emitOverlay({ type: 'snapshot', data: this.buildSnapshotForSlot(slot) });
           return;
         }
-        const tier = this.requireTier(cmd.payload.tierId);
+        const tier = this.requireTier(cmd.payload.tierId, slot);
         if (!slot.isSimulated) {
           this.settings = { ...this.settings, activeTierId: tier.id, updatedAt: nowIso };
           this.repo.saveSettings(this.settings);
@@ -1065,7 +1107,7 @@ export class VaultEngine extends EventEmitter {
 
       case 'start_next_vault': {
         if (typeof cmd.payload.tierId === 'string' && cmd.payload.tierId.length > 0) {
-          const tier = this.requireTier(cmd.payload.tierId);
+          const tier = this.requireTier(cmd.payload.tierId, slot);
           slot.queuedTierId = tier.id;
           if (!slot.isSimulated) {
             this.settings = { ...this.settings, activeTierId: tier.id, updatedAt: nowIso };
@@ -1149,6 +1191,74 @@ export class VaultEngine extends EventEmitter {
         }
         return;
       }
+
+      case 'set_run_mode': {
+        const requested = cmd.payload.mode as 'beta' | 'real';
+        if (!VALID_LIVE_RUN_MODES.has(requested)) {
+          throw new Error(`Invalid run mode: ${String(cmd.payload.mode)} (expected 'beta' or 'real')`);
+        }
+        this.applyLiveRunModeChange(requested, nowMs, true);
+        return;
+      }
+    }
+  }
+
+  private applyLiveRunModeChange(
+    nextMode: 'beta' | 'real',
+    nowMs: number,
+    emitSettingsEvent: boolean,
+  ): void {
+    const nowIso = new Date(nowMs).toISOString();
+    let nextActiveTierId = this.settings.activeTierId;
+    if (nextMode === 'beta' && !BETA_ALLOWED_SET.has(nextActiveTierId)) {
+      nextActiveTierId = this.tiers.galaxy
+        ? 'galaxy'
+        : (this.getOrderedActiveTiers()[0]?.id ?? nextActiveTierId);
+    }
+
+    this.settings = {
+      ...this.settings,
+      runMode: nextMode,
+      activeTierId: nextActiveTierId,
+      updatedAt: nowIso,
+    };
+    this.repo.saveSettings(this.settings);
+    if (emitSettingsEvent) {
+      this.emitSettingsChanged();
+    }
+
+    if (this.liveSlot) {
+      if (
+        nextMode === 'beta' &&
+        this.liveSlot.queuedTierId &&
+        !BETA_ALLOWED_SET.has(this.liveSlot.queuedTierId)
+      ) {
+        this.liveSlot.queuedTierId = null;
+      }
+
+      // Safely update untouched 0-damage live run in place; never rewrite in-progress real runs
+      if (
+        this.liveSlot.run.status === 'active' &&
+        this.liveSlot.run.damageDealt === 0 &&
+        this.liveSlot.run.overtimeCoins === 0
+      ) {
+        const tier = this.resolveTierOrDefault(this.liveSlot.run.tierId, false);
+        const numMatch = /(\d+)$/.exec(this.liveSlot.run.vaultCode);
+        const vaultNum = numMatch ? Number.parseInt(numMatch[1], 10) : 1;
+        this.liveSlot.run = {
+          ...cloneRun(this.liveSlot.run),
+          vaultCode: formatVaultCode(vaultNum, nextMode),
+          runMode: nextMode,
+          tierId: tier.id,
+          tierSnapshot: tier,
+          targetHp: tier.targetHp,
+        };
+        this.repo.saveRun(this.liveSlot.run, true);
+      }
+
+      if (!this.isSandboxMode()) {
+        this.emitOverlay({ type: 'snapshot', data: this.buildSnapshotForSlot(this.liveSlot) });
+      }
     }
   }
 
@@ -1175,6 +1285,7 @@ export class VaultEngine extends EventEmitter {
       skin: this.settings.activeSkin,
       phase: run.status,
       isSimulated: slot.isSimulated,
+      runMode: this.getSlotRunMode(slot),
       targetHp: run.targetHp,
       damageDealt: run.damageDealt,
       overtimeCoins: run.overtimeCoins,
@@ -1220,9 +1331,12 @@ export class VaultEngine extends EventEmitter {
    */
   updateSettings(next: AdminSettings): void {
     const prevSkin = this.settings.activeSkin;
+    const prevRunMode = this.getLiveRunMode();
     const validSkin = VALID_SKINS.has(next.activeSkin)
       ? next.activeSkin
       : this.settings.activeSkin;
+    const validRunMode: 'beta' | 'real' =
+      next.runMode === 'beta' || next.runMode === 'real' ? next.runMode : prevRunMode;
     const validTierId =
       typeof next.activeTierId === 'string' && next.activeTierId in this.tiers
         ? next.activeTierId
@@ -1236,9 +1350,16 @@ export class VaultEngine extends EventEmitter {
       id: 1,
       activeSkin: validSkin,
       activeTierId: validTierId,
+      ...(next.runMode !== undefined || this.settings.runMode !== undefined
+        ? { runMode: validRunMode }
+        : {}),
       updatedAt: next.updatedAt ?? new Date(this.now()).toISOString(),
     };
     this.repo.saveSettings(this.settings);
+
+    if (validRunMode !== prevRunMode) {
+      this.applyLiveRunModeChange(validRunMode, this.now(), false);
+    }
 
     if (this.settings.activeSkin !== prevSkin) {
       this.emitOverlay({
@@ -1439,7 +1560,7 @@ export class VaultEngine extends EventEmitter {
     const autoNext = !hadQueuedTier ? this.resolveEffectiveAutoNextTier(slot, nowMs) : null;
     const defaultTierId = slot.isSimulated ? slot.run.tierId : this.settings.activeTierId;
     const nextTierId = slot.queuedTierId ?? autoNext?.id ?? defaultTierId;
-    const tier = this.resolveTierOrDefault(nextTierId);
+    const tier = this.resolveTierOrDefault(nextTierId, slot.isSimulated);
     const freshRun = this.buildFreshRun(tier, slot.isSimulated, nowMs);
     this.repo.saveRun(freshRun, !slot.isSimulated);
 

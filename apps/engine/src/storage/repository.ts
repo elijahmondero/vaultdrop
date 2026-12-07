@@ -2,6 +2,7 @@ import type { DatabaseSync, SQLOutputValue, StatementSync } from 'node:sqlite';
 import type {
   AdminSettings,
   GiftEvent,
+  RunMode,
   VaultPhase,
   VaultRun,
   VaultTier,
@@ -58,6 +59,11 @@ function mapVaultRunRow(row: Record<string, SQLOutputValue>): VaultRun {
     tierSnapshot: JSON.parse(String(row.tier_snapshot)) as VaultTier,
     status: String(row.status) as VaultPhase,
     isSimulated: Number(row.is_simulated) === 1,
+    runMode: (row.run_mode
+      ? String(row.run_mode)
+      : Number(row.is_simulated) === 1
+        ? 'sandbox'
+        : 'real') as RunMode,
     targetHp: Number(row.target_hp),
     damageDealt: Number(row.damage_dealt),
     overtimeCoins: Number(row.overtime_coins),
@@ -128,14 +134,14 @@ export class VaultRepository {
 
     this.upsertRunStmt = db.prepare(`
       INSERT INTO vault_runs (
-        id, vault_code, tier_id, tier_snapshot, status, is_simulated,
+        id, vault_code, tier_id, tier_snapshot, status, is_simulated, run_mode,
         target_hp, damage_dealt, overtime_coins,
         mvp_handle, mvp_user_id, mvp_damage,
         final_blow_handle, final_blow_user_id, final_blow_gift_name, final_blow_coins,
         fx_nzd_per_usd_snapshot, exchange_yield_snapshot, tax_rate_snapshot,
         started_at, cracked_at, finalized_at, archived_at
       ) VALUES (
-        ?, ?, ?, ?, ?, ?,
+        ?, ?, ?, ?, ?, ?, ?,
         ?, ?, ?,
         ?, ?, ?,
         ?, ?, ?, ?,
@@ -148,6 +154,7 @@ export class VaultRepository {
         tier_snapshot = excluded.tier_snapshot,
         status = excluded.status,
         is_simulated = excluded.is_simulated,
+        run_mode = excluded.run_mode,
         target_hp = excluded.target_hp,
         damage_dealt = excluded.damage_dealt,
         overtime_coins = excluded.overtime_coins,
@@ -329,6 +336,7 @@ export class VaultRepository {
       JSON.stringify(run.tierSnapshot),
       run.status,
       run.isSimulated ? 1 : 0,
+      run.runMode ?? (run.isSimulated ? 'sandbox' : 'real'),
       run.targetHp,
       run.damageDealt,
       run.overtimeCoins,

@@ -26,6 +26,8 @@ export type DamageMode = 'all_gifts' | 'likes_only' | 'one_coin_only';
 
 export type TierScalingMode = 'manual' | 'ladder' | 'smart';
 
+export type RunMode = 'sandbox' | 'beta' | 'real';
+
 export type AdminCommandType =
   | 'swap_skin'
   | 'queue_tier'
@@ -34,7 +36,8 @@ export type AdminCommandType =
   | 'broadcast_verified_drop'
   | 'switch_adapter'
   | 'simulate_gift'
-  | 'sim_control';
+  | 'sim_control'
+  | 'set_run_mode';
 
 export interface VaultTier {
   id: string;
@@ -64,6 +67,7 @@ export interface AdminSettings {
   celebrateDurationSec: number;
   autoRolloverNextVault: boolean;
   allowSameUserDoubleWin: boolean;
+  runMode?: 'beta' | 'real';
   updatedAt?: string;
 }
 
@@ -74,6 +78,7 @@ export interface VaultRun {
   tierSnapshot: VaultTier;
   status: VaultPhase;
   isSimulated: boolean;
+  runMode?: RunMode;
   targetHp: number;
   damageDealt: number;
   overtimeCoins: number;
@@ -188,6 +193,7 @@ export interface OverlaySnapshot {
   skin: SkinKey;
   phase: VaultPhase;
   isSimulated: boolean;
+  runMode?: RunMode;
   targetHp: number;
   damageDealt: number;
   overtimeCoins: number;

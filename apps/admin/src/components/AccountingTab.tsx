@@ -87,6 +87,12 @@ function downloadCsvFile(filename: string, content: string): void {
   URL.revokeObjectURL(url);
 }
 
+const MODE_FILTER_PILLS: ReadonlyArray<{ id: 'all' | 'real' | 'beta'; label: string }> = [
+  { id: 'all', label: 'All Live (IRD)' },
+  { id: 'real', label: 'Real Only' },
+  { id: 'beta', label: 'Beta Only' },
+];
+
 export function AccountingTab({
   activeRun,
   tiers,
@@ -97,6 +103,7 @@ export function AccountingTab({
   const initialDate = useMemo(() => getNzTodayDateString(), []);
 
   const [preset, setPreset] = useState<PeriodPreset>('today');
+  const [modeFilter, setModeFilter] = useState<'all' | 'real' | 'beta'>('all');
   const [customStartDate, setCustomStartDate] = useState(initialDate);
   const [customEndDate, setCustomEndDate] = useState(initialDate);
 
@@ -273,26 +280,6 @@ export function AccountingTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preset, customStartDate, customEndDate, activeRunId, activeRunCoinSignature]);
 
-  // Scope data strictly to activeRun when Active Vault preset is selected
-  const scopedGiftsInPeriod = useMemo(() => {
-    if (preset !== 'active_vault') return giftsInPeriod;
-    if (!activeRun) return [];
-    return giftsInPeriod.filter((g) => g.vaultRunId === activeRun.id);
-  }, [preset, activeRun, giftsInPeriod]);
-
-  const scopedPayouts = useMemo(() => {
-    if (preset !== 'active_vault') return payouts;
-    if (!activeRun) return [];
-    return payouts.filter((p) => p.vaultRunId === activeRun.id);
-  }, [preset, activeRun, payouts]);
-
-  const scopedRuns = useMemo(() => {
-    if (preset !== 'active_vault') return runs;
-    if (!activeRun) return [];
-    const matching = runs.filter((r) => r.id === activeRun.id);
-    return matching.length > 0 ? matching : [activeRun];
-  }, [preset, activeRun, runs]);
-
   const runsById = useMemo(() => {
     const map: Record<string, VaultRun> = { ...extraRunsById };
     for (const run of runs) {
@@ -303,6 +290,51 @@ export function AccountingTab({
     }
     return map;
   }, [extraRunsById, runs, activeRun]);
+
+  const matchesRunModeFilter = useCallback(
+    (runId: string): boolean => {
+      if (modeFilter === 'all') return true;
+      const run = runsById[runId];
+      const effectiveMode =
+        run?.runMode ?? (run?.vaultCode?.startsWith('BETA-') ? 'beta' : 'real');
+      return effectiveMode === modeFilter;
+    },
+    [modeFilter, runsById],
+  );
+
+  // Scope data strictly to activeRun when Active Vault preset is selected, plus Real/Beta slice
+  const scopedGiftsInPeriod = useMemo(() => {
+    const base =
+      preset !== 'active_vault'
+        ? giftsInPeriod
+        : activeRun
+          ? giftsInPeriod.filter((g) => g.vaultRunId === activeRun.id)
+          : [];
+    return base.filter((g) => matchesRunModeFilter(g.vaultRunId));
+  }, [preset, activeRun, giftsInPeriod, matchesRunModeFilter]);
+
+  const scopedPayouts = useMemo(() => {
+    const base =
+      preset !== 'active_vault'
+        ? payouts
+        : activeRun
+          ? payouts.filter((p) => p.vaultRunId === activeRun.id)
+          : [];
+    return base.filter((p) => matchesRunModeFilter(p.vaultRunId));
+  }, [preset, activeRun, payouts, matchesRunModeFilter]);
+
+  const scopedRuns = useMemo(() => {
+    const base =
+      preset !== 'active_vault'
+        ? runs
+        : activeRun
+          ? (() => {
+              const matching = runs.filter((r) => r.id === activeRun.id);
+              return matching.length > 0 ? matching : [activeRun];
+            })()
+          : [];
+    return base.filter((r) => matchesRunModeFilter(r.id));
+  }, [preset, activeRun, runs, matchesRunModeFilter]);
 
   // Build live projection settings from draft values when valid
   const draftProjectionSettings = useMemo(() => {
@@ -559,6 +591,26 @@ export function AccountingTab({
                     active
                       ? 'border-blue-500 bg-blue-600 text-white'
                       : 'border-[#252a38] bg-[#10131b] text-[#9aa3b5] hover:border-[#363e52] hover:text-[#f3f5f9]'
+                  }`}
+                >
+                  {pill.label}
+                </button>
+              );
+            })}
+            <span className="mx-1 h-4 w-px bg-[#252a38]" />
+            {MODE_FILTER_PILLS.map((pill) => {
+              const active = modeFilter === pill.id;
+              return (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setModeFilter(pill.id)}
+                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-colors cursor-pointer ${
+                    active
+                      ? pill.id === 'beta'
+                        ? 'border-sky-500 bg-sky-600/25 text-sky-200'
+                        : 'border-emerald-500/60 bg-emerald-600/20 text-emerald-200'
+                      : 'border-[#252a38] bg-[#10131b] text-[#9aa3b5] hover:border-[#363e52]'
                   }`}
                 >
                   {pill.label}
