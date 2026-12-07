@@ -38,7 +38,7 @@
   const masterVol = parseVolumeParam('vol', 0.65);
   const bgmBaseVol = parseVolumeParam('bgmVol', 0.36);
   const sfxBaseVol = parseVolumeParam('sfxVol', 0.78);
-  const voicePitch = parsePitchParam('voicePitch', 1.15);
+  const voicePitch = parsePitchParam('voicePitch', 1.0);
 
   const customFiles = new Set(
     Array.isArray(window.VaultOverlayAudioFiles)

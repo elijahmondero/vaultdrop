@@ -453,7 +453,7 @@ export class GeminiCohostService {
               role: 'user',
               parts: [
                 {
-                  text: `Speak in a super cute, playful, high-pitched, bubbly chibi cat mascot voice with cheerful energetic kitten charm: ${text}`,
+                  text: `Speak in a warm, cute, playful, cheerful cat mascot voice with friendly cozy arcade energy: ${text}`,
                 },
               ],
             },
