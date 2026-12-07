@@ -149,7 +149,7 @@ export class SimulatorAdapter implements GiftAdapter {
     }
 
     if (damageMode === 'likes_only') {
-      const burst = 15 + ((giftIndex * 11) % 35);
+      const burst = 5 + ((giftIndex * 3) % 10);
       this.fireLikes(handle, burst);
       return;
     }

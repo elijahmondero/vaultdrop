@@ -486,17 +486,19 @@
       life: 1,
     });
 
-    if (state.floatingTexts.length >= MAX_FLOATING) {
-      state.floatingTexts.shift();
+    if (coins > 0) {
+      if (state.floatingTexts.length >= MAX_FLOATING) {
+        state.floatingTexts.shift();
+      }
+      state.floatingTexts.push({
+        x: CX + (Math.random() - 0.5) * 64,
+        y: CY - 44 + (Math.random() - 0.5) * 18,
+        text: `-${coins.toLocaleString()}`,
+        color: coins >= 1000 ? '#ffe066' : coins >= 100 ? '#7dd3fc' : '#ffffff',
+        size: coins >= 1000 ? 21 : coins >= 100 ? 15 : 12,
+        life: 1,
+      });
     }
-    state.floatingTexts.push({
-      x: CX + (Math.random() - 0.5) * 64,
-      y: CY - 44 + (Math.random() - 0.5) * 18,
-      text: `-${coins.toLocaleString()}`,
-      color: coins >= 1000 ? '#ffe066' : coins >= 100 ? '#7dd3fc' : '#ffffff',
-      size: coins >= 1000 ? 21 : coins >= 100 ? 15 : 12,
-      life: 1,
-    });
 
     const sparkCount = coins >= 1000 ? 18 : coins >= 100 ? 10 : 4;
     const shapes = ['star', 'heart', 'dot'];
@@ -1932,7 +1934,11 @@
 
     // Verified Drop Row
     ctx.textAlign = 'center';
-    if (state.verifiedTicker.length > 0) {
+    if (isLikesOnly) {
+      ctx.font = `800 10.5px ${FONT_UI}`;
+      ctx.fillStyle = '#9d174d';
+      ctx.fillText('FREE WARM-UP • NO PRIZE • TAP LIKES TO RANK #1!', W / 2, dockY + 18.5);
+    } else if (state.verifiedTicker.length > 0) {
       const tickIdx = Math.floor(t / 4) % state.verifiedTicker.length;
       const tick = state.verifiedTicker[tickIdx];
       const msg = `VERIFIED DROP: ${tick.handle} won ${tick.prize}`;
@@ -1944,7 +1950,13 @@
     } else {
       ctx.font = `800 10.5px ${FONT_UI}`;
       ctx.fillStyle = theme.inkSub || '#573c66';
-      ctx.fillText('TAP LIKES & SEND GIFTS TO CRACK THE VAULT!', W / 2, dockY + 18.5);
+      ctx.fillText(
+        isOneCoinOnly
+          ? 'SEND 1-COIN ROSES TO CRACK THE VAULT!'
+          : 'TAP LIKES & SEND GIFTS TO CRACK THE VAULT!',
+        W / 2,
+        dockY + 18.5,
+      );
     }
 
     // Candy-Pink Free Likes Frenzy Capsule
