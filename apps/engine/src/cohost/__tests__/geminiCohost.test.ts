@@ -149,4 +149,52 @@ describe('GeminiCohostService & TikTok Safety Sanitization', () => {
       fs.rmSync(logDir, { recursive: true, force: true });
     }
   });
+
+  it('greets viewers joining the room with 25s cooldown, 15m per-handle dedup, and silent troll skip', async () => {
+    const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vaultdrop-cohost-join-'));
+    try {
+      const logger = new JsonlLogger({ logDir });
+      const emitted: OverlayDeltaEvent[] = [];
+      let nowMs = 1_700_000_000_000;
+
+      const cohost = new GeminiCohostService({
+        config: loadCohostConfig({ COHOST_ENABLED: 'true' }),
+        logger,
+        emitOverlayEvent: (ev) => emitted.push(ev),
+        now: () => nowMs,
+      });
+
+      // Blocked/troll handle is silently ignored
+      cohost.handleMemberJoin('@paypal_jackpot');
+      await new Promise((r) => setTimeout(r, 10));
+      expect(emitted).toHaveLength(0);
+
+      // Valid viewer gets welcomed
+      cohost.handleMemberJoin('@KiwiGamer');
+      await new Promise((r) => setTimeout(r, 10));
+      expect(emitted).toHaveLength(1);
+      if (emitted[0].type === 'cohost_speak') {
+        expect(emitted[0].data.text).toContain('KiwiGamer');
+      }
+
+      // Another viewer joining 10s later is throttled by 25s join cooldown
+      nowMs += 10_000;
+      cohost.handleMemberJoin('@TuiVibes');
+      await new Promise((r) => setTimeout(r, 10));
+      expect(emitted).toHaveLength(1);
+
+      // Same viewer returning 30s later is deduplicated (15m memory)
+      nowMs += 20_000;
+      cohost.handleMemberJoin('@kiwigamer');
+      await new Promise((r) => setTimeout(r, 10));
+      expect(emitted).toHaveLength(1);
+
+      // Different viewer after 25s cooldown gets welcomed
+      cohost.handleMemberJoin('@TuiVibes');
+      await new Promise((r) => setTimeout(r, 10));
+      expect(emitted).toHaveLength(2);
+    } finally {
+      fs.rmSync(logDir, { recursive: true, force: true });
+    }
+  });
 });

@@ -209,3 +209,37 @@ export function validateOperatingExpenseInput(input: {
   }
   return { ok: true };
 }
+
+const SAFE_TIKTOK_USERNAME_RE = /^[A-Za-z0-9._-]{1,40}$/;
+
+/**
+ * Build a safe `https://www.tiktok.com/@<handle>` profile URL for a winner handle,
+ * returning `null` if the handle contains unexpected characters.
+ */
+export function buildTikTokProfileUrl(handle: string): string | null {
+  const clean = handle.trim().replace(/^@+/, '');
+  if (!SAFE_TIKTOK_USERNAME_RE.test(clean)) {
+    return null;
+  }
+  return `https://www.tiktok.com/@${clean}`;
+}
+
+/**
+ * Build a friendly, TikTok-compliant thank-you message to paste into a manual DM.
+ */
+export function buildWinnerShoutoutMessage(input: {
+  winnerHandle: string;
+  role: WinnerPayout['role'];
+  vaultCode?: string | null;
+}): string {
+  const clean = input.winnerHandle.trim();
+  const handle = clean.startsWith('@') ? clean : `@${clean}`;
+  const title =
+    input.role === 'mvp'
+      ? '#1 MVP Crown'
+      : input.role === 'final_blow'
+        ? 'Boss Slayer (Final Hit)'
+        : 'Hall of Fame VIP';
+  const codePart = input.vaultCode?.trim() ? ` (${input.vaultCode.trim()})` : '';
+  return `Hey ${handle}! Huge congrats on claiming ${title} in VaultDrop${codePart} — thanks so much for hanging out with Pip and the squad on LIVE!`;
+}

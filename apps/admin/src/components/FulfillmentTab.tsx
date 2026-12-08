@@ -7,7 +7,9 @@ import {
   type VaultRun,
 } from '@vaultdrop/shared';
 import {
+  buildTikTokProfileUrl,
   buildVerifyBroadcastPayload,
+  buildWinnerShoutoutMessage,
   computeEstimatedSwapCost,
   validateNetworkBonusInput,
   validateVoidReason,
@@ -86,6 +88,25 @@ export function FulfillmentTab({ settings, onCommandSent }: FulfillmentTabProps)
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
+  const [copiedPayoutId, setCopiedPayoutId] = useState<string | null>(null);
+
+  const handleCopyWinnerMessage = async (payout: WinnerPayoutWithRun) => {
+    const msg = buildWinnerShoutoutMessage({
+      winnerHandle: payout.winnerHandle,
+      role: payout.role,
+      vaultCode: payout.vaultCode,
+    });
+    try {
+      await navigator.clipboard.writeText(msg);
+      setCopiedPayoutId(payout.id);
+      setFeedback(`Copied friendly message for ${payout.winnerHandle} — paste in TikTok DM!`);
+      window.setTimeout(() => {
+        setCopiedPayoutId((prev) => (prev === payout.id ? null : prev));
+      }, 2500);
+    } catch {
+      setError('Clipboard access failed — please copy manually from your browser.');
+    }
+  };
 
   // Add Network/Bonus Gift modal state
   const [showAddModal, setShowAddModal] = useState(false);
@@ -496,6 +517,32 @@ export function FulfillmentTab({ settings, onCommandSent }: FulfillmentTabProps)
                         <div>{payout.winnerHandle}</div>
                         <div className="text-[11px] font-normal text-[#6c7589] tabular-nums">
                           {new Date(payout.createdAt).toLocaleDateString()}
+                        </div>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                          {(() => {
+                            const profileUrl = buildTikTokProfileUrl(payout.winnerHandle);
+                            return profileUrl ? (
+                              <a
+                                href={profileUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="rounded border border-[#2c3345] bg-[#10131b] hover:border-blue-500/60 hover:text-blue-200 px-1.5 py-0.5 text-[10px] font-medium text-[#9aa3b5] transition-colors"
+                              >
+                                🔗 Profile
+                              </a>
+                            ) : null;
+                          })()}
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyWinnerMessage(payout)}
+                            className={`rounded border px-1.5 py-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
+                              copiedPayoutId === payout.id
+                                ? 'border-emerald-500/50 bg-emerald-500/15 text-emerald-200'
+                                : 'border-[#2c3345] bg-[#10131b] hover:border-purple-500/60 hover:text-purple-200 text-[#9aa3b5]'
+                            }`}
+                          >
+                            {copiedPayoutId === payout.id ? '✓ Copied' : '📋 Copy DM'}
+                          </button>
                         </div>
                       </td>
 

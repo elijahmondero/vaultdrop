@@ -23,6 +23,9 @@ export interface GeminiCohostOptions {
 const MAX_CACHED_CLIPS = 12;
 const NORMAL_COOLDOWN_MS = 10_000;
 const PRIORITY_COOLDOWN_MS = 4_000;
+const MEMBER_JOIN_COOLDOWN_MS = 25_000;
+const GREETED_HANDLE_TTL_MS = 15 * 60_000;
+const MAX_GREETED_HANDLES = 200;
 
 const BLOCKED_WORDS_RE =
   /\b(gambl\w*|casino\w*|lottery|raffle\w*|jackpot\w*|betting|wager\w*|paypal|venmo|cashapp|crypto\w*|bitcoin|bank\s*transfer|cash\s*prize|real\s*money|fuck\w*|shit\w*|bitch\w*|asshole\w*|cunt\w*|slut\w*|whore\w*|nigg\w*|fagg\w*|retard\w*|kill\s*yourself|kys)\b/gi;
@@ -152,6 +155,8 @@ export class GeminiCohostService {
   private enabled: boolean;
   private inFlight = false;
   private lastSpokeAtMs = 0;
+  private lastJoinGreetAtMs = 0;
+  private readonly greetedHandles = new Map<string, number>();
   private readonly clipCache = new Map<string, Buffer>();
   private readonly clipOrder: string[] = [];
 
@@ -315,6 +320,56 @@ export class GeminiCohostService {
       mood: 'happy',
       prompt: `Live viewer ${handle} said in chat: "${comment}". Reply warmly and playfully in 1 short friendly sentence.`,
       fallback: `Hey ${handle}! Welcome to the VaultDrop squad, glad you're hanging out!`,
+    });
+  }
+
+  /**
+   * Warmly greet a viewer joining the TikTok LIVE room when Pip is idle,
+   * rate-limited (25s cooldown) and deduplicated per handle (15m memory) so busy rooms stay cozy.
+   */
+  handleMemberJoin(rawHandle: string): void {
+    if (!this.enabled) {
+      return;
+    }
+    const nowMs = this.now();
+    if (
+      this.inFlight ||
+      nowMs - this.lastSpokeAtMs < NORMAL_COOLDOWN_MS ||
+      nowMs - this.lastJoinGreetAtMs < MEMBER_JOIN_COOLDOWN_MS
+    ) {
+      return;
+    }
+
+    const handle = sanitizeHandle(rawHandle);
+    // Skip greeting empty or blocked/troll usernames silently
+    if (!handle || handle === 'a superstar raider') {
+      return;
+    }
+
+    const key = handle.toLowerCase();
+    const prevGreetAt = this.greetedHandles.get(key);
+    if (prevGreetAt !== undefined && nowMs - prevGreetAt < GREETED_HANDLE_TTL_MS) {
+      return;
+    }
+
+    this.lastJoinGreetAtMs = nowMs;
+    this.greetedHandles.set(key, nowMs);
+    if (this.greetedHandles.size > MAX_GREETED_HANDLES) {
+      for (const [k, ts] of this.greetedHandles) {
+        if (nowMs - ts >= GREETED_HANDLE_TTL_MS || this.greetedHandles.size > MAX_GREETED_HANDLES) {
+          this.greetedHandles.delete(k);
+        }
+        if (this.greetedHandles.size <= MAX_GREETED_HANDLES) {
+          break;
+        }
+      }
+    }
+
+    void this.triggerLine({
+      priority: false,
+      mood: 'happy',
+      prompt: `Viewer ${handle} just joined the TikTok LIVE stream! Give ${handle} a warm, cute, cheerful 1-sentence welcome from Pip and invite them to tap likes or hang out!`,
+      fallback: `Meow! Welcome in ${handle}! Glad you're here — tap likes and hang out with Pip!`,
     });
   }
 

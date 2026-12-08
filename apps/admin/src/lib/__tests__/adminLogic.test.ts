@@ -5,7 +5,9 @@ import { describe, it, expect } from 'vitest';
 import type { EngineHeartbeat, WinnerPayout } from '@vaultdrop/shared';
 import {
   classifyHeartbeat,
+  buildTikTokProfileUrl,
   buildVerifyBroadcastPayload,
+  buildWinnerShoutoutMessage,
   validateVoidReason,
   validateNetworkBonusInput,
   validateOperatingExpenseInput,
@@ -265,6 +267,27 @@ describe('computeEstimatedSwapCost & formatUptime', () => {
     expect(formatUptime(42)).toBe('42s');
     expect(formatUptime(125)).toBe('2m 05s');
     expect(formatUptime(3665)).toBe('1h 01m');
+  });
+
+  it('builds safe TikTok profile URLs and friendly winner shoutout messages', () => {
+    expect(buildTikTokProfileUrl('@Kiwi_Raider.99')).toBe(
+      'https://www.tiktok.com/@Kiwi_Raider.99',
+    );
+    expect(buildTikTokProfileUrl('KiwiRaider')).toBe(
+      'https://www.tiktok.com/@KiwiRaider',
+    );
+    expect(buildTikTokProfileUrl('javascript:alert(1)')).toBeNull();
+    expect(buildTikTokProfileUrl('   ')).toBeNull();
+
+    const msg = buildWinnerShoutoutMessage({
+      winnerHandle: 'KiwiRaider',
+      role: 'mvp',
+      vaultCode: 'VD-012',
+    });
+    expect(msg).toContain('@KiwiRaider');
+    expect(msg).toContain('#1 MVP Crown');
+    expect(msg).toContain('(VD-012)');
+    expect(msg.toLowerCase()).not.toContain('coin');
   });
 });
 

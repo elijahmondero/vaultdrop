@@ -21,6 +21,7 @@ export interface TikTokLikeClient {
   on(event: 'like', listener: (payload: any) => void): unknown;
   on(event: 'roomUser', listener: (payload: any) => void): unknown;
   on(event: 'chat', listener: (payload: any) => void): unknown;
+  on(event: 'member', listener: (payload: any) => void): unknown;
   on(event: 'connected', listener: (payload: any) => void): unknown;
   on(event: 'disconnected', listener: (payload: any) => void): unknown;
   on(event: 'error', listener: (payload: any) => void): unknown;
@@ -35,6 +36,7 @@ export interface TikTokConnectorAdapterOptions {
   logger: JsonlLogger;
   onAlert?: AdapterAlertHandler;
   onChat?: (handle: string, comment: string) => void;
+  onMemberJoin?: (handle: string) => void;
   connectorFactory?: (username: string) => TikTokLikeClient;
   now?: () => number;
 }
@@ -119,6 +121,7 @@ export class TikTokConnectorAdapter implements GiftAdapter {
   private readonly logger: JsonlLogger;
   private readonly onAlert?: AdapterAlertHandler;
   private readonly onChat?: (handle: string, comment: string) => void;
+  private readonly onMemberJoin?: (handle: string) => void;
   private readonly connectorFactory: (username: string) => TikTokLikeClient;
   private readonly now: () => number;
 
@@ -139,6 +142,7 @@ export class TikTokConnectorAdapter implements GiftAdapter {
     this.logger = options.logger;
     this.onAlert = options.onAlert;
     this.onChat = options.onChat;
+    this.onMemberJoin = options.onMemberJoin;
     this.now = options.now ?? (() => Date.now());
     this.connectorFactory =
       options.connectorFactory ??
@@ -344,6 +348,23 @@ export class TikTokConnectorAdapter implements GiftAdapter {
         asNonEmptyString(user?.nickname);
       const fallbackId = asIdString(raw?.userId) || asIdString(user?.id) || 'viewer';
       this.onChat(formatTikTokHandle(rawHandle, fallbackId), comment);
+    });
+
+    client.on('member', (raw: any) => {
+      if (this.stopped || this.client !== client || !this.onMemberJoin) {
+        return;
+      }
+      const user = raw?.user ?? {};
+      const rawHandle =
+        asNonEmptyString(raw?.uniqueId) ||
+        asNonEmptyString(user?.uniqueId) ||
+        asNonEmptyString(user?.displayId) ||
+        asNonEmptyString(raw?.nickname) ||
+        asNonEmptyString(user?.nickname);
+      if (!rawHandle) {
+        return;
+      }
+      this.onMemberJoin(formatTikTokHandle(rawHandle, 'viewer'));
     });
 
     client.on('streamEnd', () => {

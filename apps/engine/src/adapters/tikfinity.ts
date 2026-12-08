@@ -34,6 +34,7 @@ export interface TikFinityAdapterOptions {
   logger: JsonlLogger;
   onAlert?: AdapterAlertHandler;
   onChat?: (handle: string, comment: string) => void;
+  onMemberJoin?: (handle: string) => void;
   wsFactory?: (url: string) => TikFinityWebSocketLike;
   now?: () => number;
 }
@@ -65,6 +66,7 @@ export class TikFinityAdapter implements GiftAdapter {
   private readonly logger: JsonlLogger;
   private readonly onAlert?: AdapterAlertHandler;
   private readonly onChat?: (handle: string, comment: string) => void;
+  private readonly onMemberJoin?: (handle: string) => void;
   private readonly wsFactory: (url: string) => TikFinityWebSocketLike;
   private readonly now: () => number;
 
@@ -85,6 +87,7 @@ export class TikFinityAdapter implements GiftAdapter {
     this.logger = options.logger;
     this.onAlert = options.onAlert;
     this.onChat = options.onChat;
+    this.onMemberJoin = options.onMemberJoin;
     this.now = options.now ?? (() => Date.now());
     this.wsFactory = options.wsFactory ?? ((url: string) => new WebSocket(url));
   }
@@ -326,6 +329,15 @@ export class TikFinityAdapter implements GiftAdapter {
         'viewer',
       );
       this.onChat(handle, comment);
+      return;
+    }
+
+    if ((frame.event === 'member' || frame.event === 'join') && this.onMemberJoin) {
+      const rawName = data.uniqueId ?? data.nickname;
+      if (typeof rawName !== 'string' || !rawName.trim()) {
+        return;
+      }
+      this.onMemberJoin(formatTikTokHandle(rawName, 'viewer'));
     }
   }
 

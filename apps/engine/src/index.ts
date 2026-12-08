@@ -119,6 +119,7 @@ async function main(): Promise<void> {
       logger,
       onAlert: createAlertForwarder('tiktok_connector'),
       onChat: (handle, comment) => cohost.handleChatMessage(handle, comment),
+      onMemberJoin: (handle) => cohost.handleMemberJoin(handle),
     }),
     tikfinity: new TikFinityAdapter({
       wsUrl: config.tikfinityWsUrl,
@@ -128,6 +129,7 @@ async function main(): Promise<void> {
       logger,
       onAlert: createAlertForwarder('tikfinity'),
       onChat: (handle, comment) => cohost.handleChatMessage(handle, comment),
+      onMemberJoin: (handle) => cohost.handleMemberJoin(handle),
     }),
     simulator: simulatorAdapter,
   };
