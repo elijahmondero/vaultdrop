@@ -15,6 +15,25 @@
   const MAX_SHOCKWAVES = 10;
   const MAX_VERIFIED_TICKER = 5;
   const RECONNECT_BACKOFF_MS = [1000, 2000, 5000];
+  const TARGET_FPS = (() => {
+    try {
+      const search = window.location && typeof window.location.search === 'string' ? window.location.search : '';
+      if (typeof URLSearchParams === 'function' && search) {
+        const raw = new URLSearchParams(search).get('fps');
+        if (raw !== null) {
+          const parsed = Number(raw);
+          if (Number.isFinite(parsed) && parsed >= 15 && parsed <= 60) {
+            return parsed;
+          }
+        }
+      }
+    } catch (_) {
+      // Fallback to default 30 FPS
+    }
+    return 30;
+  })();
+  const MIN_FRAME_MS = 1000 / TARGET_FPS;
+  let needsImmediateRender = true;
 
   const THEMES = {
     christmas: {
@@ -154,7 +173,7 @@
 
   function initBgParticles() {
     const arr = [];
-    for (let i = 0; i < 38; i += 1) {
+    for (let i = 0; i < 24; i += 1) {
       arr.push({
         x: Math.random() * W,
         y: Math.random() * H,
@@ -551,6 +570,7 @@
     if (!msg || typeof msg !== 'object') {
       return;
     }
+    needsImmediateRender = true;
 
     switch (msg.type) {
       case 'snapshot': {
@@ -1887,9 +1907,45 @@
   }
 
   let lastTs = performance.now();
+  const bgGradientCache = {};
+
+  function getCachedBgGradients(skinKey, theme) {
+    let cached = bgGradientCache[skinKey];
+    if (!cached) {
+      const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
+      bgGrad.addColorStop(0, theme.bgTop);
+      bgGrad.addColorStop(0.52, theme.bgMid);
+      bgGrad.addColorStop(1, theme.bgBot);
+
+      const b1 = ctx.createRadialGradient(75, 180, 10, 75, 180, 155);
+      b1.addColorStop(0, theme.bokehA);
+      b1.addColorStop(1, 'rgba(0,0,0,0)');
+
+      const b2 = ctx.createRadialGradient(310, 495, 10, 310, 495, 170);
+      b2.addColorStop(0, theme.bokehB);
+      b2.addColorStop(1, 'rgba(0,0,0,0)');
+
+      cached = { bgGrad, b1, b2 };
+      bgGradientCache[skinKey] = cached;
+    }
+    return cached;
+  }
 
   function render(now) {
-    const dt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
+    if (typeof document !== 'undefined' && document.hidden) {
+      lastTs = now;
+      window.requestAnimationFrame(render);
+      return;
+    }
+
+    const elapsedMs = now - lastTs;
+    if (!needsImmediateRender && elapsedMs >= 0 && elapsedMs < MIN_FRAME_MS - 1) {
+      window.requestAnimationFrame(render);
+      return;
+    }
+    needsImmediateRender = false;
+
+    const dt = Math.min(0.1, Math.max(0, elapsedMs / 1000));
     lastTs = now;
     const t = now / 1000;
     const frameScale = dt * 60;
@@ -1930,26 +1986,16 @@
       ctx.translate((Math.random() - 0.5) * state.shake, (Math.random() - 0.5) * state.shake);
     }
 
-    // 1. Cozy Pastel-Twilight Sky Backdrop + Bokeh Clouds
-    const bgGrad = ctx.createLinearGradient(0, 0, 0, H);
-    bgGrad.addColorStop(0, theme.bgTop);
-    bgGrad.addColorStop(0.52, theme.bgMid);
-    bgGrad.addColorStop(1, theme.bgBot);
-    ctx.fillStyle = bgGrad;
+    // 1. Cozy Pastel-Twilight Sky Backdrop + Bokeh Clouds (cached gradients + bounded bokeh rects)
+    const cachedBg = getCachedBgGradients(state.skin, theme);
+    ctx.fillStyle = cachedBg.bgGrad;
     ctx.fillRect(0, 0, W, H);
 
-    // Soft pastel bokeh orbs for dreamy depth
-    const b1 = ctx.createRadialGradient(75, 180, 10, 75, 180, 155);
-    b1.addColorStop(0, theme.bokehA);
-    b1.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = b1;
-    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = cachedBg.b1;
+    ctx.fillRect(0, 25, 230, 310);
 
-    const b2 = ctx.createRadialGradient(310, 495, 10, 310, 495, 170);
-    b2.addColorStop(0, theme.bokehB);
-    b2.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = b2;
-    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = cachedBg.b2;
+    ctx.fillRect(140, 325, 240, 340);
 
     // Theme-specific cute backdrop scenery
     if (state.skin === 'christmas') {
