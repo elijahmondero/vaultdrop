@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -15,7 +17,11 @@ import { openVaultDb } from '../../storage/db.js';
 import { VaultRepository } from '../../storage/repository.js';
 import { VaultEngine } from '../../game/engine.js';
 import { JsonlLogger } from '../../observability/logger.js';
-import { createLocalOverlayServer, type HealthPayload } from '../httpServer.js';
+import {
+  createLocalOverlayServer,
+  loadOverlayTlsConfig,
+  type HealthPayload,
+} from '../httpServer.js';
 
 const FORBIDDEN_OVERLAY_PATTERN =
   /supabase|service_role|nzd|swapCost|taxReserve|admin_commands|marginalTax|estSwap|taxRate|actualSwap/i;
@@ -728,6 +734,142 @@ describe('Engine Config & Local Loopback Overlay Server', () => {
 
       const blockedTxt = await fetch(`${base}/overlay/audio/README.txt`);
       expect(blockedTxt.status).toBe(404);
+    });
+
+    it('loads optional TLS config cleanly and serves /overlay over loopback HTTPS + WSS when configured', async () => {
+      expect(loadOverlayTlsConfig({})).toBeNull();
+      expect(
+        loadOverlayTlsConfig({
+          OVERLAY_TLS_CERT: 'nonexistent.pem',
+          OVERLAY_TLS_KEY: 'nonexistent-key.pem',
+        }),
+      ).toBeNull();
+
+      // Generate a fresh ephemeral self-signed localhost TLS cert in pure Node (zero external binaries)
+      const encodeDerLen = (len: number): Buffer => {
+        if (len < 0x80) return Buffer.from([len]);
+        const bytes: number[] = [];
+        let n = len;
+        while (n > 0) {
+          bytes.unshift(n & 0xff);
+          n >>= 8;
+        }
+        return Buffer.from([0x80 | bytes.length, ...bytes]);
+      };
+      const derTag = (tag: number, content: Buffer): Buffer =>
+        Buffer.concat([Buffer.from([tag]), encodeDerLen(content.length), content]);
+      const derSeq = (...items: Buffer[]): Buffer => derTag(0x30, Buffer.concat(items));
+      const derSet = (...items: Buffer[]): Buffer => derTag(0x31, Buffer.concat(items));
+      const derBitStr = (buf: Buffer): Buffer =>
+        derTag(0x03, Buffer.concat([Buffer.from([0x00]), buf]));
+      const derInt = (bytes: number[]): Buffer => derTag(0x02, Buffer.from(bytes));
+      const derOid = (bytes: number[]): Buffer => derTag(0x06, Buffer.from(bytes));
+      const derUtcTime = (s: string): Buffer => derTag(0x17, Buffer.from(s, 'ascii'));
+
+      const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+      const keyPem = privateKey.export({ type: 'pkcs8', format: 'pem' }) as string;
+      const spkiDer = publicKey.export({ type: 'spki', format: 'der' }) as Buffer;
+      // sha256WithRSAEncryption OID 1.2.840.113549.1.1.11
+      const algId = derSeq(
+        derOid([0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x0b]),
+        Buffer.from([0x05, 0x00]),
+      );
+      const cnName = derSeq(
+        derSet(derSeq(derOid([0x55, 0x04, 0x03]), derTag(0x0c, Buffer.from('localhost', 'utf8')))),
+      );
+      const tbs = derSeq(
+        derInt([0x01]),
+        algId,
+        cnName,
+        derSeq(derUtcTime('250101000000Z'), derUtcTime('350101000000Z')),
+        cnName,
+        spkiDer,
+      );
+      const sig = crypto.sign('sha256', tbs, privateKey);
+      const certDer = derSeq(tbs, algId, derBitStr(sig));
+      const certPem = `-----BEGIN CERTIFICATE-----\n${certDer.toString('base64').match(/.{1,64}/g)!.join('\n')}\n-----END CERTIFICATE-----\n`;
+
+      const certDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vaultdrop-tls-'));
+      tempDirs.push(certDir);
+      const keyPath = path.join(certDir, 'key.pem');
+      const certPath = path.join(certDir, 'cert.pem');
+      fs.writeFileSync(keyPath, keyPem, 'utf8');
+      fs.writeFileSync(certPath, certPem, 'utf8');
+
+      const tls = loadOverlayTlsConfig(
+        {
+          OVERLAY_TLS_CERT: certPath,
+          OVERLAY_TLS_KEY: keyPath,
+          OVERLAY_HTTPS_PORT: '0',
+        },
+        certDir,
+      );
+      expect(tls).not.toBeNull();
+
+      const { engine, logger } = createEngineHarness('simulator');
+      const server = createLocalOverlayServer({
+        engine,
+        overlayDir: REAL_OVERLAY_DIR,
+        port: 0,
+        tls,
+        logger,
+        getHealth: () => ({
+          ok: true,
+          uptimeSec: 1,
+          adapter: {
+            mode: 'simulator',
+            state: 'simulator',
+            username: 'simulator',
+            reconnectCount: 0,
+            lastEventAt: null,
+            lastError: null,
+          },
+          outboxPending: 0,
+          activeRunId: engine.getActiveRun().id,
+          vaultCode: engine.getActiveRun().vaultCode,
+          phase: 'active',
+          isSimulated: true,
+          overlayClients: 0,
+          memoryRssMb: 30,
+        }),
+      });
+      cleanups.push(() => server.stop());
+      const bound = await server.start();
+      expect(bound.httpsPort).toBeGreaterThan(0);
+
+      // Verify HTTPS GET /overlay returns 200
+      const httpsBody = await new Promise<{ status: number; body: string }>((resolve, reject) => {
+        const req = https.get(
+          {
+            host: '127.0.0.1',
+            port: bound.httpsPort,
+            path: '/overlay',
+            rejectUnauthorized: false,
+          },
+          (res) => {
+            let data = '';
+            res.setEncoding('utf8');
+            res.on('data', (chunk) => {
+              data += chunk;
+            });
+            res.on('end', () => resolve({ status: res.statusCode ?? 0, body: data }));
+          },
+        );
+        req.on('error', reject);
+      });
+      expect(httpsBody.status).toBe(200);
+      expect(httpsBody.body).toContain('gameCanvas');
+
+      // Verify WSS /ws/overlay receives immediate snapshot
+      const ws = new WebSocket(`wss://127.0.0.1:${bound.httpsPort}/ws/overlay`, {
+        rejectUnauthorized: false,
+      });
+      const firstMsg = await new Promise<string>((resolve, reject) => {
+        ws.once('message', (buf) => resolve(buf.toString('utf8')));
+        ws.once('error', reject);
+      });
+      ws.close();
+      expect(JSON.parse(firstMsg)).toMatchObject({ type: 'snapshot' });
     });
   });
 });

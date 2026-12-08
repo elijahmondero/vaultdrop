@@ -1,5 +1,8 @@
+import fsSync from 'node:fs';
 import fs from 'node:fs/promises';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
+import https from 'node:https';
+import type { Duplex } from 'node:stream';
 import path from 'node:path';
 import WebSocket, { WebSocketServer } from 'ws';
 import type { OverlayDeltaEvent, VaultPhase } from '@vaultdrop/shared';
@@ -20,20 +23,61 @@ export type HealthPayload = {
   memoryRssMb: number;
 };
 
+export interface OverlayTlsOptions {
+  port: number;
+  cert: string | Buffer;
+  key: string | Buffer;
+}
+
 export interface LocalOverlayServerOptions {
   engine: VaultEngine;
   getHealth: () => HealthPayload;
   overlayDir: string;
   host?: '127.0.0.1';
   port: number;
+  tls?: OverlayTlsOptions | null;
   logger?: JsonlLogger;
   getCohostAudioClip?: (clipId: string) => Buffer | null;
 }
 
 export interface LocalOverlayServer {
-  start(): Promise<{ host: string; port: number }>;
+  start(): Promise<{ host: string; port: number; httpsPort?: number }>;
   stop(): Promise<void>;
   getClientCount(): number;
+}
+
+/**
+ * Load optional loopback HTTPS TLS certificate & key from environment variables:
+ * `OVERLAY_TLS_CERT`, `OVERLAY_TLS_KEY`, and `OVERLAY_HTTPS_PORT` (default `4443`).
+ * Returns `null` when TLS is not configured or cert files are missing.
+ */
+export function loadOverlayTlsConfig(
+  env: NodeJS.ProcessEnv = process.env,
+  baseDir: string = process.cwd(),
+): OverlayTlsOptions | null {
+  const certRaw = env.OVERLAY_TLS_CERT?.trim();
+  const keyRaw = env.OVERLAY_TLS_KEY?.trim();
+  if (!certRaw || !keyRaw) {
+    return null;
+  }
+
+  const certPath = path.isAbsolute(certRaw) ? certRaw : path.resolve(baseDir, certRaw);
+  const keyPath = path.isAbsolute(keyRaw) ? keyRaw : path.resolve(baseDir, keyRaw);
+  if (!fsSync.existsSync(certPath) || !fsSync.existsSync(keyPath)) {
+    return null;
+  }
+
+  const rawPort = env.OVERLAY_HTTPS_PORT?.trim();
+  const port = rawPort ? Number.parseInt(rawPort, 10) : 4443;
+  if (!Number.isInteger(port) || port < 0 || port > 65535) {
+    throw new Error(`Invalid OVERLAY_HTTPS_PORT: ${rawPort}`);
+  }
+
+  return {
+    port,
+    cert: fsSync.readFileSync(certPath),
+    key: fsSync.readFileSync(keyPath),
+  };
 }
 
 const LOOPBACK_HOST = '127.0.0.1' as const;
@@ -96,12 +140,12 @@ export function createLocalOverlayServer(options: LocalOverlayServerOptions): Lo
     throw new Error(`Overlay server must bind strictly to 127.0.0.1, got: ${String(requestedHost)}`);
   }
 
-  const { engine, getHealth, port, logger, getCohostAudioClip } = options;
+  const { engine, getHealth, port, tls, logger, getCohostAudioClip } = options;
   const resolvedOverlayDir = path.resolve(options.overlayDir);
 
   let started = false;
   let stopped = false;
-  let boundAddress: { host: string; port: number } | null = null;
+  let boundAddress: { host: string; port: number; httpsPort?: number } | null = null;
   let listenerAttached = false;
 
   const wss = new WebSocketServer({ noServer: true });
@@ -337,7 +381,7 @@ export function createLocalOverlayServer(options: LocalOverlayServerOptions): Lo
     }
   };
 
-  const httpServer = http.createServer((req, res) => {
+  const dispatchRequest = (req: IncomingMessage, res: ServerResponse): void => {
     void handleRequest(req, res).catch((err) => {
       logger?.error('server', 'Unhandled HTTP request error', { error: formatErr(err) });
       if (!res.headersSent) {
@@ -345,9 +389,9 @@ export function createLocalOverlayServer(options: LocalOverlayServerOptions): Lo
         res.end('Internal Server Error');
       }
     });
-  });
+  };
 
-  httpServer.on('upgrade', (req, socket, head) => {
+  const dispatchUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer): void => {
     const pathname = parsePathname(req.url);
     if (pathname !== '/ws/overlay') {
       socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
@@ -357,7 +401,15 @@ export function createLocalOverlayServer(options: LocalOverlayServerOptions): Lo
     wss.handleUpgrade(req, socket, head, (ws) => {
       wss.emit('connection', ws, req);
     });
-  });
+  };
+
+  const httpServer = http.createServer(dispatchRequest);
+  httpServer.on('upgrade', dispatchUpgrade);
+
+  const httpsServer = tls
+    ? https.createServer({ cert: tls.cert, key: tls.key }, dispatchRequest)
+    : null;
+  httpsServer?.on('upgrade', dispatchUpgrade);
 
   const getClientCount = (): number => {
     let count = 0;
@@ -369,7 +421,30 @@ export function createLocalOverlayServer(options: LocalOverlayServerOptions): Lo
     return count;
   };
 
-  const start = async (): Promise<{ host: string; port: number }> => {
+  const listenServer = (
+    srv: http.Server | https.Server,
+    listenPort: number,
+    label: string,
+  ): Promise<{ host: string; port: number }> =>
+    new Promise((resolve, reject) => {
+      const onError = (err: Error) => {
+        srv.off('error', onError);
+        reject(err);
+      };
+
+      srv.once('error', onError);
+      srv.listen(listenPort, LOOPBACK_HOST, () => {
+        srv.off('error', onError);
+        const addr = srv.address();
+        if (!addr || typeof addr === 'string') {
+          reject(new Error(`Overlay ${label} server failed to obtain TCP address`));
+          return;
+        }
+        resolve({ host: addr.address, port: addr.port });
+      });
+    });
+
+  const start = async (): Promise<{ host: string; port: number; httpsPort?: number }> => {
     if (started && boundAddress) {
       return boundAddress;
     }
@@ -379,34 +454,37 @@ export function createLocalOverlayServer(options: LocalOverlayServerOptions): Lo
       listenerAttached = true;
     }
 
-    return new Promise((resolve, reject) => {
-      const onError = (err: Error) => {
-        httpServer.off('error', onError);
-        if (listenerAttached) {
-          engine.off('overlay_event', onOverlayEvent);
-          listenerAttached = false;
-        }
-        reject(err);
-      };
+    try {
+      const httpBound = await listenServer(httpServer, port, 'HTTP');
+      let httpsPort: number | undefined;
 
-      httpServer.once('error', onError);
-      httpServer.listen(port, LOOPBACK_HOST, () => {
-        httpServer.off('error', onError);
-        const addr = httpServer.address();
-        if (!addr || typeof addr === 'string') {
-          if (listenerAttached) {
-            engine.off('overlay_event', onOverlayEvent);
-            listenerAttached = false;
-          }
-          reject(new Error('Overlay HTTP server failed to obtain TCP address'));
-          return;
-        }
-        started = true;
-        boundAddress = { host: addr.address, port: addr.port };
-        logger?.info('server', 'Local loopback overlay server listening', boundAddress);
-        resolve(boundAddress);
-      });
-    });
+      if (httpsServer && tls) {
+        const httpsBound = await listenServer(httpsServer, tls.port, 'HTTPS');
+        httpsPort = httpsBound.port;
+      }
+
+      started = true;
+      boundAddress =
+        httpsPort !== undefined
+          ? { host: httpBound.host, port: httpBound.port, httpsPort }
+          : { host: httpBound.host, port: httpBound.port };
+      logger?.info('server', 'Local loopback overlay server listening', boundAddress);
+      return boundAddress;
+    } catch (err) {
+      if (listenerAttached) {
+        engine.off('overlay_event', onOverlayEvent);
+        listenerAttached = false;
+      }
+      if (httpServer.listening) {
+        httpServer.closeAllConnections?.();
+        await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+      }
+      if (httpsServer?.listening) {
+        httpsServer.closeAllConnections?.();
+        await new Promise<void>((resolve) => httpsServer.close(() => resolve()));
+      }
+      throw err;
+    }
   };
 
   const stop = async (): Promise<void> => {
@@ -460,6 +538,13 @@ export function createLocalOverlayServer(options: LocalOverlayServerOptions): Lo
       httpServer.closeAllConnections?.();
       await new Promise<void>((resolve) => {
         httpServer.close(() => resolve());
+      });
+    }
+
+    if (httpsServer && httpsServer.listening) {
+      httpsServer.closeAllConnections?.();
+      await new Promise<void>((resolve) => {
+        httpsServer.close(() => resolve());
       });
     }
 

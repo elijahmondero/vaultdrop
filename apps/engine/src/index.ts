@@ -20,7 +20,11 @@ import { TikFinityAdapter } from './adapters/tikfinity.js';
 import { SimulatorAdapter } from './adapters/simulator.js';
 import type { GiftAdapter } from './adapters/types.js';
 import { createSupabaseTransport, SupabaseSyncWorker } from './sync/worker.js';
-import { createLocalOverlayServer, type HealthPayload } from './server/httpServer.js';
+import {
+  createLocalOverlayServer,
+  loadOverlayTlsConfig,
+  type HealthPayload,
+} from './server/httpServer.js';
 import {
   GeminiCohostService,
   loadCohostConfig,
@@ -299,11 +303,13 @@ async function main(): Promise<void> {
     onCohostControl: handleCohostControl,
   });
 
+  const tlsConfig = loadOverlayTlsConfig(process.env, enginePackageRoot);
   const server = createLocalOverlayServer({
     engine,
     overlayDir,
     host: config.host,
     port: config.port,
+    tls: tlsConfig,
     logger,
     getCohostAudioClip: (clipId) => cohost.getAudioClip(clipId),
     getHealth: (): HealthPayload => {
@@ -395,6 +401,9 @@ async function main(): Promise<void> {
 
     logger.info('system', 'VaultDrop local engine ready', {
       overlayUrl: `http://${bound.host}:${bound.port}/overlay`,
+      ...(bound.httpsPort !== undefined
+        ? { httpsOverlayUrl: `https://vaultdrop.localhost:${bound.httpsPort}/overlay` }
+        : {}),
       healthUrl: `http://${bound.host}:${bound.port}/healthz`,
       adapterMode: activeMode,
       supabaseSync: Boolean(transport),
