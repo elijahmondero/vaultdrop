@@ -776,7 +776,18 @@
         if ('webkitPreservesPitch' in el) el.webkitPreservesPitch = false;
         el.playbackRate = voicePitch;
         const ctx = ensureAudioContext();
-        if (ctx && typeof ctx.createMediaElementSource === 'function' && typeof ctx.createAnalyser === 'function') {
+        if (ctx && ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+          ctx.resume().catch(() => {});
+        }
+        // Only route through Web Audio Analyser when AudioContext is actively running;
+        // attaching createMediaElementSource to a suspended AudioContext (e.g. TikTok LIVE Studio
+        // Link source before user interaction) silently mutes the <audio> element in Chromium.
+        if (
+          ctx &&
+          ctx.state === 'running' &&
+          typeof ctx.createMediaElementSource === 'function' &&
+          typeof ctx.createAnalyser === 'function'
+        ) {
           try {
             const src = ctx.createMediaElementSource(el);
             const analyser = ctx.createAnalyser();
