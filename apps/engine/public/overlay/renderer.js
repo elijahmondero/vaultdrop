@@ -2785,21 +2785,21 @@
     if (stage.total === 0 && state.phase === 'active') {
       const demoNames = ['Mochi', 'Boba', 'Puff', 'Lumi', 'Nori', 'Koko', 'Yuzu', 'Taro'];
       state.demoSpawnTimer -= dt;
-      if (state.demoSpawnTimer <= 0 && state.demoAttackers.length < 4) {
-        state.demoSpawnTimer = state.demoAttackers.length < 2 ? 0.9 : 2.8 + Math.random() * 2.4;
+      if (state.demoSpawnTimer <= 0 && state.demoAttackers.length < 5) {
+        state.demoSpawnTimer = state.demoAttackers.length < 4 ? 0.45 : 1.8 + Math.random() * 1.4;
         const used = new Set(state.demoAttackers.map((d) => d.name));
         const pool = demoNames.filter((n) => !used.has(n));
         const name = pool.length > 0 ? pool[Math.floor(Math.random() * pool.length)] : 'Mochi';
-        const maxLife = 9.5 + Math.random() * 5.5;
+        const maxLife = 8.5 + Math.random() * 4.5;
         state.demoAttackers.push({
           name,
           initials: name.slice(0, 2).toUpperCase(),
           color: hashColor(name + String(Math.floor(t))),
           angle: Math.random() * Math.PI * 2,
-          speed: (Math.random() > 0.5 ? 1 : -1) * (0.18 + Math.random() * 0.14),
+          speed: (Math.random() > 0.5 ? 1 : -1) * (0.28 + Math.random() * 0.2),
           r: 16 + Math.floor(Math.random() * 4),
           lunge: 0,
-          attackTimer: 1.2 + Math.random() * 1.8,
+          attackTimer: 0.35 + Math.random() * 0.55,
           age: 0,
           maxLife,
           bobPhase: Math.random() * Math.PI * 2,
@@ -2812,17 +2812,17 @@
         const d = state.demoAttackers[i];
         d.age += dt;
         d.angle += d.speed * dt;
-        if (d.lunge > 0) d.lunge = Math.max(0, d.lunge - dt * 4.5);
+        if (d.lunge > 0) d.lunge = Math.max(0, d.lunge - dt * 5.8);
         d.attackTimer -= dt;
 
-        const pull = d.lunge * 14;
+        const pull = d.lunge * 15;
         const dx = CX + Math.cos(d.angle) * (108 - pull);
-        const dy = CY + Math.sin(d.angle) * (78 - pull * 0.85) + Math.sin(t * 2.4 + d.bobPhase) * 2.2;
+        const dy = CY + Math.sin(d.angle) * (78 - pull * 0.85) + Math.sin(t * 2.8 + d.bobPhase) * 2.2;
         d.renderX = dx;
         d.renderY = dy;
 
-        if (d.attackTimer <= 0 && d.age > 0.6 && d.age < d.maxLife - 0.9) {
-          d.attackTimer = 2.6 + Math.random() * 2.2;
+        if (d.attackTimer <= 0 && d.age > 0.35 && d.age < d.maxLife - 0.65) {
+          d.attackTimer = 0.75 + Math.random() * 0.85;
           d.lunge = 1;
           if (state.projectiles.length >= MAX_PROJECTILES) state.projectiles.shift();
           const useHeart = Math.random() > 0.35;
@@ -2832,12 +2832,13 @@
             tx: CX + (Math.random() - 0.5) * 18,
             ty: CY + (Math.random() - 0.5) * 18,
             progress: 0,
-            speed: 0.085,
+            speed: 0.13,
             color: useHeart ? '#f472b6' : '#ffe066',
-            width: 3.0,
+            width: 3.1,
             shape: useHeart ? 'heart' : 'star',
           });
-          state.bossSquash = Math.max(state.bossSquash, 0.28);
+          state.bossSquash = Math.max(state.bossSquash, 0.34);
+          state.bossHitFlash = Math.max(state.bossHitFlash, 0.28);
           for (let k = 0; k < 4; k += 1) {
             if (state.particles.length >= MAX_PARTICLES) state.particles.shift();
             const ang = Math.random() * Math.PI * 2;
