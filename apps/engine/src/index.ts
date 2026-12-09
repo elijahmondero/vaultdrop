@@ -25,6 +25,7 @@ import {
   loadOverlayTlsConfig,
   type HealthPayload,
 } from './server/httpServer.js';
+import { AvatarCache } from './server/avatarCache.js';
 import {
   GeminiCohostService,
   loadCohostConfig,
@@ -72,12 +73,30 @@ async function main(): Promise<void> {
     }
   };
 
+  const avatarCache = new AvatarCache({ logger });
   const cohostConfig = loadCohostConfig(process.env);
   engine.setCohostEnabled(cohostConfig.enabled);
   const cohost = new GeminiCohostService({
     config: cohostConfig,
     logger,
     emitOverlayEvent: (ev) => engine.emitExternalOverlayEvent(ev),
+    onThemeVote: (skin, handle) => {
+      try {
+        engine.applyAdminCommand({
+          id: `chat-theme-${Date.now()}`,
+          commandType: 'swap_skin',
+          payload: { skin },
+          status: 'pending',
+          createdAt: new Date().toISOString(),
+        });
+        logger.info('game', 'Applied viewer chat theme vote', { skin, handle });
+      } catch (err) {
+        logger.warn('game', 'Failed to apply chat theme vote', {
+          skin,
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    },
   });
 
   engine.on('overlay_event', (event: OverlayDeltaEvent) => {
@@ -120,6 +139,7 @@ async function main(): Promise<void> {
       onAlert: createAlertForwarder('tiktok_connector'),
       onChat: (handle, comment) => cohost.handleChatMessage(handle, comment),
       onMemberJoin: (handle) => cohost.handleMemberJoin(handle),
+      resolveAvatarUrl: (url) => avatarCache.registerAvatarUrl(url),
     }),
     tikfinity: new TikFinityAdapter({
       wsUrl: config.tikfinityWsUrl,
@@ -130,6 +150,7 @@ async function main(): Promise<void> {
       onAlert: createAlertForwarder('tikfinity'),
       onChat: (handle, comment) => cohost.handleChatMessage(handle, comment),
       onMemberJoin: (handle) => cohost.handleMemberJoin(handle),
+      resolveAvatarUrl: (url) => avatarCache.registerAvatarUrl(url),
     }),
     simulator: simulatorAdapter,
   };
@@ -314,6 +335,7 @@ async function main(): Promise<void> {
     tls: tlsConfig,
     logger,
     getCohostAudioClip: (clipId) => cohost.getAudioClip(clipId),
+    getAvatarClip: (avatarId) => avatarCache.getAvatar(avatarId),
     getHealth: (): HealthPayload => {
       const run = engine.getActiveRun();
       return {
@@ -395,6 +417,11 @@ async function main(): Promise<void> {
 
     tickTimer = setInterval(() => {
       engine.tick();
+      const isLiveConnected =
+        activeMode !== 'simulator' &&
+        adapters[activeMode].getStatus().state === 'connected' &&
+        server.getClientCount() > 0;
+      cohost.maybePromptQuietRoom(isLiveConnected);
     }, TICK_INTERVAL_MS);
 
     pruneTimer = setInterval(() => {

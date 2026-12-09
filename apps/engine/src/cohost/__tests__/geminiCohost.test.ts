@@ -7,10 +7,12 @@ import { JsonlLogger } from '../../observability/logger.js';
 import {
   GeminiCohostService,
   loadCohostConfig,
+  parseChatThemeVote,
   pcm16ToWav,
   sanitizeForBroadcast,
   sanitizeHandle,
 } from '../geminiCohost.js';
+import { AvatarCache } from '../../server/avatarCache.js';
 
 describe('GeminiCohostService & TikTok Safety Sanitization', () => {
   it('sanitizes troll handles, profanity, gambling/cash terms, URLs, and prompt injections', () => {
@@ -193,6 +195,71 @@ describe('GeminiCohostService & TikTok Safety Sanitization', () => {
       cohost.handleMemberJoin('@TuiVibes');
       await new Promise((r) => setTimeout(r, 10));
       expect(emitted).toHaveLength(2);
+    } finally {
+      fs.rmSync(logDir, { recursive: true, force: true });
+    }
+  });
+
+  it('supports chat theme voting (!winter/!party/!cyber), quiet-room prompts only when live, and SSRF-safe AvatarCache', async () => {
+    expect(parseChatThemeVote('!winter')).toBe('christmas');
+    expect(parseChatThemeVote('!party please')).toBe('newyear');
+    expect(parseChatThemeVote('!cyber')).toBe('cyber');
+    expect(parseChatThemeVote('hello chat')).toBeNull();
+
+    const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vaultdrop-cohost-vote-'));
+    try {
+      const logger = new JsonlLogger({ logDir });
+      const emitted: OverlayDeltaEvent[] = [];
+      const votedSkins: string[] = [];
+      let nowMs = 1_700_000_000_000;
+
+      const cohost = new GeminiCohostService({
+        config: loadCohostConfig({ COHOST_ENABLED: 'true' }),
+        logger,
+        emitOverlayEvent: (ev) => emitted.push(ev),
+        onThemeVote: (skin) => votedSkins.push(skin),
+        now: () => nowMs,
+      });
+
+      cohost.handleChatMessage('@KiwiVibes', '!cyber');
+      await new Promise((r) => setTimeout(r, 10));
+      expect(votedSkins).toEqual(['cyber']);
+      expect(emitted).toHaveLength(1);
+
+      // Immediate second theme vote is rate-limited by 45s cooldown
+      nowMs += 10_000;
+      cohost.handleChatMessage('@OtherUser', '!winter');
+      expect(votedSkins).toEqual(['cyber']);
+
+      // Quiet-room prompt does NOT fire while not live
+      nowMs += 100_000;
+      cohost.maybePromptQuietRoom(false);
+      await new Promise((r) => setTimeout(r, 10));
+      expect(emitted).toHaveLength(1);
+
+      // Quiet-room prompt DOES fire after 90s silence when live & overlay open
+      cohost.maybePromptQuietRoom(true);
+      await new Promise((r) => setTimeout(r, 10));
+      expect(emitted).toHaveLength(2);
+
+      // AvatarCache rejects private/non-HTTPS URLs and caches valid HTTPS image bytes
+      const mockFetch = vi.fn(async () =>
+        new Response(Buffer.from([0xff, 0xd8, 0xff, 0xd9]), {
+          status: 200,
+          headers: { 'Content-Type': 'image/jpeg' },
+        }),
+      ) as unknown as typeof fetch;
+      const avatars = new AvatarCache({ fetchImpl: mockFetch });
+      expect(avatars.registerAvatarUrl('http://insecure.example/a.jpg')).toBeNull();
+      expect(avatars.registerAvatarUrl('https://127.0.0.1/secret.jpg')).toBeNull();
+      expect(avatars.registerAvatarUrl('https://localhost/secret.jpg')).toBeNull();
+      const localPath = avatars.registerAvatarUrl('https://p16-sign.tiktokcdn.com/avatar123.jpg');
+      expect(localPath).toMatch(/^\/overlay\/avatar\/[a-f0-9]{16}\.img$/);
+      await new Promise((r) => setTimeout(r, 15));
+      const id = localPath!.replace('/overlay/avatar/', '').replace('.img', '');
+      const cached = avatars.getAvatar(id);
+      expect(cached?.contentType).toBe('image/jpeg');
+      expect(cached?.bytes.length).toBe(4);
     } finally {
       fs.rmSync(logDir, { recursive: true, force: true });
     }

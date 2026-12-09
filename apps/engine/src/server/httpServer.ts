@@ -38,6 +38,7 @@ export interface LocalOverlayServerOptions {
   tls?: OverlayTlsOptions | null;
   logger?: JsonlLogger;
   getCohostAudioClip?: (clipId: string) => Buffer | null;
+  getAvatarClip?: (avatarId: string) => { bytes: Buffer; contentType: string } | null;
 }
 
 export interface LocalOverlayServer {
@@ -92,6 +93,7 @@ const AUDIO_CONTENT_TYPES: Readonly<Record<string, string>> = {
 const SAFE_AUDIO_FILENAME = /^[a-zA-Z0-9_-]+\.(mp3|ogg|wav|m4a)$/i;
 const SAFE_COHOST_WAV_FILENAME = /^([a-f0-9-]+)\.wav$/i;
 const SAFE_COHOST_ART_FILENAME = /^cohost-(idle|talk|hype)\.(png|webp|gif)$/i;
+const SAFE_AVATAR_FILENAME = /^([a-f0-9]{16})\.img$/i;
 
 const IMAGE_CONTENT_TYPES: Readonly<Record<string, string>> = {
   '.png': 'image/png',
@@ -140,7 +142,7 @@ export function createLocalOverlayServer(options: LocalOverlayServerOptions): Lo
     throw new Error(`Overlay server must bind strictly to 127.0.0.1, got: ${String(requestedHost)}`);
   }
 
-  const { engine, getHealth, port, tls, logger, getCohostAudioClip } = options;
+  const { engine, getHealth, port, tls, logger, getCohostAudioClip, getAvatarClip } = options;
   const resolvedOverlayDir = path.resolve(options.overlayDir);
 
   let started = false;
@@ -306,6 +308,26 @@ export function createLocalOverlayServer(options: LocalOverlayServerOptions): Lo
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('X-Content-Type-Options', 'nosniff');
       res.end(req.method === 'HEAD' ? undefined : wav);
+      return;
+    }
+
+    if (pathname.startsWith('/overlay/avatar/')) {
+      const filename = pathname.slice('/overlay/avatar/'.length);
+      const match = SAFE_AVATAR_FILENAME.exec(filename);
+      if (!match || !getAvatarClip) {
+        writeNotFound(res);
+        return;
+      }
+      const avatar = getAvatarClip(match[1]);
+      if (!avatar) {
+        writeNotFound(res);
+        return;
+      }
+      res.statusCode = 200;
+      res.setHeader('Content-Type', avatar.contentType);
+      res.setHeader('Cache-Control', 'public, max-age=600');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.end(req.method === 'HEAD' ? undefined : avatar.bytes);
       return;
     }
 

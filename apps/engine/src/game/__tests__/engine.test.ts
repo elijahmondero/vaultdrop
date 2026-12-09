@@ -1023,14 +1023,14 @@ describe('VaultEngine', () => {
       (db.prepare('SELECT COUNT(*) AS cnt FROM gift_events').get() as { cnt: number }).cnt,
     ).toBe(1);
 
-    // Likes deal 1 DMG each, rank players, crack vault at 5,000, and enter overtime
-    engine.ingestLikes({ handle: '@tapperA', count: 3000, isSimulated: false });
+    // Likes deal 1 DMG each, rank players, crack vault at 1,500, and enter overtime
+    engine.ingestLikes({ handle: '@tapperA', count: 900, isSimulated: false });
     nowMs += 1_000;
-    engine.ingestLikes({ handle: '@tapperB', count: 2000, isSimulated: false });
+    engine.ingestLikes({ handle: '@tapperB', count: 600, isSimulated: false });
 
     const otSnap = engine.getOverlaySnapshot();
     expect(otSnap.phase).toBe('overtime');
-    expect(otSnap.damageDealt).toBe(5000);
+    expect(otSnap.damageDealt).toBe(1500);
     expect(otSnap.mvpHandle).toBe('@tapperA');
     expect(otSnap.finalBlowHandle).toBe('@tapperB');
     expect(otSnap.overtimeCoins).toBe(0);
@@ -1234,11 +1234,14 @@ describe('VaultEngine', () => {
     // Switch to Galaxy Vault (2,600 HP) and enable One-Shot Shield (50% = 1,300 max HP hit)
     // Safe Arcade Mode defaults to true (TikTok-safe) and toggles cleanly via queue_tier
     expect(engine.getOverlaySnapshot().safeArcadeMode).toBe(true);
-    engine.applyAdminCommand(makeCommand('queue_tier', { safeArcadeMode: false }));
+    expect(engine.getOverlaySnapshot().showAvatars).toBe(true);
+    engine.applyAdminCommand(makeCommand('queue_tier', { safeArcadeMode: false, showAvatars: false }));
     expect(engine.getOverlaySnapshot().safeArcadeMode).toBe(false);
-    engine.applyAdminCommand(makeCommand('queue_tier', { tierId: 'galaxy', oneShotShield: true, safeArcadeMode: true }));
+    expect(engine.getOverlaySnapshot().showAvatars).toBe(false);
+    engine.applyAdminCommand(makeCommand('queue_tier', { tierId: 'galaxy', oneShotShield: true, safeArcadeMode: true, showAvatars: true }));
     expect(engine.getOverlaySnapshot().oneShotShield).toBe(true);
     expect(engine.getOverlaySnapshot().safeArcadeMode).toBe(true);
+    expect(engine.getOverlaySnapshot().showAvatars).toBe(true);
 
     // Lion (29,999) deals max 1,300 HP (50% of 2,600) so vault stays active, while @whalevip gets full 29,999 MVP DMG!
     const res = engine.ingestGift(

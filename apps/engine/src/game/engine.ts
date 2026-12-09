@@ -31,6 +31,7 @@ export type GiftIngestInput = {
   source: AdapterMode;
   isSimulated: boolean;
   occurredAt?: Date;
+  avatarUrl?: string | null;
 };
 
 export type GiftIngestResult = {
@@ -173,6 +174,8 @@ export class VaultEngine extends EventEmitter {
   private sandboxVaultSeq = 0;
   private cohostEnabled = true;
   private safeArcadeMode = true;
+  private showAvatars = true;
+  private readonly avatarByHandle = new Map<string, string>();
 
   constructor(
     repo: VaultRepository,
@@ -213,6 +216,22 @@ export class VaultEngine extends EventEmitter {
    */
   setCohostEnabled(enabled: boolean): void {
     this.cohostEnabled = Boolean(enabled);
+  }
+
+  private rememberAvatar(handle: string, avatarUrl: string | null | undefined): string | null {
+    const key = handle.trim().toLowerCase();
+    const cleanUrl = typeof avatarUrl === 'string' && avatarUrl.startsWith('/overlay/avatar/') ? avatarUrl : null;
+    if (key && cleanUrl) {
+      this.avatarByHandle.set(key, cleanUrl);
+      if (this.avatarByHandle.size > 500) {
+        const oldest = this.avatarByHandle.keys().next().value;
+        if (oldest !== undefined) {
+          this.avatarByHandle.delete(oldest);
+        }
+      }
+      return cleanUrl;
+    }
+    return key ? (this.avatarByHandle.get(key) ?? null) : null;
   }
 
   private getLiveRunMode(): 'beta' | 'real' {
@@ -732,12 +751,14 @@ export class VaultEngine extends EventEmitter {
         ? prevMvpHandle
         : null;
 
+    const resolvedAvatarUrl = this.rememberAvatar(handle, input.avatarUrl);
     this.emitOverlay({
       type: 'gift_hit',
       data: {
         vaultRunId: candidateRun.id,
         handle,
         tiktokUserId: input.tiktokUserId,
+        ...(resolvedAvatarUrl ? { avatarUrl: resolvedAvatarUrl } : {}),
         giftName: input.giftName,
         unitCoins: giftEvent.unitCoins,
         deltaCount: giftEvent.deltaCount,
@@ -785,6 +806,7 @@ export class VaultEngine extends EventEmitter {
     count: number;
     isSimulated: boolean;
     tiktokUserId?: string;
+    avatarUrl?: string | null;
   }): void {
     const live = this.requireHydratedLiveSlot();
     if (input.isSimulated !== this.isSandboxMode()) {
@@ -811,7 +833,17 @@ export class VaultEngine extends EventEmitter {
       triggeredFrenzy = true;
     }
 
-    this.emitOverlay({ type: 'like_update', data: { likes: slot.likes } });
+    const likeHandle = input.handle.trim() || '@Tapper';
+    const resolvedLikeAvatar = this.rememberAvatar(likeHandle, input.avatarUrl);
+    this.emitOverlay({
+      type: 'like_update',
+      data: {
+        likes: slot.likes,
+        deltaLikes: likeCount,
+        handle: likeHandle,
+        ...(resolvedLikeAvatar ? { avatarUrl: resolvedLikeAvatar } : {}),
+      },
+    });
     if (triggeredFrenzy) {
       this.emitOverlay({
         type: 'frenzy_start',
@@ -910,6 +942,7 @@ export class VaultEngine extends EventEmitter {
         vaultRunId: candidateRun.id,
         handle,
         tiktokUserId,
+        ...(resolvedLikeAvatar ? { avatarUrl: resolvedLikeAvatar } : {}),
         giftName: 'Tap Likes',
         unitCoins: 0,
         deltaCount: likeCount,
@@ -1082,6 +1115,10 @@ export class VaultEngine extends EventEmitter {
         }
         if (typeof cmd.payload.safeArcadeMode === 'boolean') {
           this.safeArcadeMode = cmd.payload.safeArcadeMode;
+          updatedOption = true;
+        }
+        if (typeof cmd.payload.showAvatars === 'boolean') {
+          this.showAvatars = cmd.payload.showAvatars;
           updatedOption = true;
         }
         if (updatedOption && cmd.payload.tierId === undefined) {
@@ -1323,7 +1360,10 @@ export class VaultEngine extends EventEmitter {
       mvpHandle: run.mvpHandle,
       finalBlowHandle: run.finalBlowHandle,
       finalBlowGiftName: run.finalBlowGiftName,
-      raiders: slot.raiders.map((r) => ({ ...r })),
+      raiders: slot.raiders.map((r) => {
+        const av = this.avatarByHandle.get(r.handle.trim().toLowerCase());
+        return av ? { ...r, avatarUrl: av } : { ...r };
+      }),
       verifiedTicker: slot.verifiedTicker.map((item) => ({ ...item })),
       queuedTierId: autoNext?.id ?? null,
       queuedTierName: autoNext?.name ?? null,
@@ -1331,6 +1371,7 @@ export class VaultEngine extends EventEmitter {
       viewerCount: slot.viewerCount,
       oneShotShield: slot.oneShotShield,
       safeArcadeMode: this.safeArcadeMode,
+      showAvatars: this.showAvatars,
       cohostEnabled: this.cohostEnabled,
       pausedForManualStart: slot.pausedForManualStart,
     };

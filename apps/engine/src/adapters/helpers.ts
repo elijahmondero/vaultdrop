@@ -22,6 +22,7 @@ export type NormalizedGiftEvent = {
   repeatEnd: boolean;
   groupId?: string;
   occurredAtMs: number;
+  avatarUrl?: string | null;
 };
 
 /**
@@ -142,6 +143,7 @@ export function ingestNormalizedGift(params: {
     source,
     isSimulated: false,
     occurredAt: new Date(gift.occurredAtMs),
+    ...(gift.avatarUrl ? { avatarUrl: gift.avatarUrl } : {}),
   });
 
   if (!result.accepted && result.reason !== 'duplicate') {

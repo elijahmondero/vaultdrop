@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { OverlayDeltaEvent } from '@vaultdrop/shared';
+import type { OverlayDeltaEvent, SkinKey } from '@vaultdrop/shared';
 import type { JsonlLogger } from '../observability/logger.js';
 
 export type CohostMood = 'happy' | 'hype' | 'shock' | 'celebrate';
@@ -16,6 +16,7 @@ export interface GeminiCohostOptions {
   config: CohostConfig;
   logger: JsonlLogger;
   emitOverlayEvent: (event: OverlayDeltaEvent) => void;
+  onThemeVote?: (skin: SkinKey, handle: string) => void;
   fetchImpl?: typeof fetch;
   now?: () => number;
 }
@@ -26,6 +27,52 @@ const PRIORITY_COOLDOWN_MS = 4_000;
 const MEMBER_JOIN_COOLDOWN_MS = 25_000;
 const GREETED_HANDLE_TTL_MS = 15 * 60_000;
 const MAX_GREETED_HANDLES = 200;
+const THEME_VOTE_COOLDOWN_MS = 45_000;
+const QUIET_ROOM_INTERVAL_MS = 90_000;
+
+const SKIN_LABELS: Readonly<Record<SkinKey, string>> = {
+  christmas: 'Cozy Winter',
+  newyear: 'Starlight Party',
+  cyber: 'Cyber Neon',
+};
+
+const QUIET_ROOM_PROMPTS: ReadonlyArray<{ prompt: string; fallback: string }> = [
+  {
+    prompt:
+      'Chat is quiet right now — invite viewers to type !winter, !party, or !cyber to change the VaultDrop arena theme with Pip in 1 fun upbeat sentence!',
+    fallback:
+      'Meow! Want a new look? Type !winter, !party, or !cyber in chat to switch the arena!',
+  },
+  {
+    prompt:
+      'Chat is quiet — warmly greet anyone scrolling in and invite them to tap free likes to power up the Free Likes Frenzy bar in 1 cheerful sentence!',
+    fallback:
+      'Welcome in everyone! Tap those free likes to power up the Vault Buddy and trigger Frenzy!',
+  },
+  {
+    prompt:
+      'Chat is quiet — ask viewers where they are watching from tonight and invite them to say hi to Pip in 1 friendly playful sentence!',
+    fallback:
+      'Paws up chat! Where is everyone watching from tonight? Drop your city and say hi to Pip!',
+  },
+  {
+    prompt:
+      'Chat is quiet — cheer on the room to team up and crack the Vault together for the number one MVP crown in 1 energetic sentence!',
+    fallback:
+      'Who is claiming the number one MVP crown next? Tap likes and team up to crack the Vault!',
+  },
+];
+
+/**
+ * Parse a viewer chat command for arena skin voting (`!winter`, `!party`, `!cyber`).
+ */
+export function parseChatThemeVote(rawComment: string): SkinKey | null {
+  const trimmed = rawComment.trim().toLowerCase();
+  if (/^!(winter|snow|christmas)\b/.test(trimmed)) return 'christmas';
+  if (/^!(party|newyear|starlight)\b/.test(trimmed)) return 'newyear';
+  if (/^!(cyber|neon|arcade)\b/.test(trimmed)) return 'cyber';
+  return null;
+}
 
 const BLOCKED_WORDS_RE =
   /\b(gambl\w*|casino\w*|lottery|raffle\w*|jackpot\w*|betting|wager\w*|paypal|venmo|cashapp|crypto\w*|bitcoin|bank\s*transfer|cash\s*prize|real\s*money|fuck\w*|shit\w*|bitch\w*|asshole\w*|cunt\w*|slut\w*|whore\w*|nigg\w*|fagg\w*|retard\w*|kill\s*yourself|kys)\b/gi;
@@ -149,6 +196,7 @@ export class GeminiCohostService {
   private readonly config: CohostConfig;
   private readonly logger: JsonlLogger;
   private readonly emitOverlayEvent: (event: OverlayDeltaEvent) => void;
+  private readonly onThemeVote?: (skin: SkinKey, handle: string) => void;
   private readonly fetchImpl: typeof fetch;
   private readonly now: () => number;
 
@@ -156,6 +204,8 @@ export class GeminiCohostService {
   private inFlight = false;
   private lastSpokeAtMs = 0;
   private lastJoinGreetAtMs = 0;
+  private lastThemeVoteAtMs = 0;
+  private quietPromptIdx = 0;
   private readonly greetedHandles = new Map<string, number>();
   private readonly clipCache = new Map<string, Buffer>();
   private readonly clipOrder: string[] = [];
@@ -164,6 +214,7 @@ export class GeminiCohostService {
     this.config = { ...options.config };
     this.logger = options.logger;
     this.emitOverlayEvent = options.emitOverlayEvent;
+    this.onThemeVote = options.onThemeVote;
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.now = options.now ?? (() => Date.now());
     this.enabled = options.config.enabled;
@@ -303,6 +354,26 @@ export class GeminiCohostService {
    * Optionally respond to a safe live TikTok chat comment when the Co-Host is idle.
    */
   handleChatMessage(rawHandle: string, rawComment: string): void {
+    const votedSkin = parseChatThemeVote(rawComment);
+    if (votedSkin) {
+      const nowMs = this.now();
+      if (nowMs - this.lastThemeVoteAtMs >= THEME_VOTE_COOLDOWN_MS) {
+        this.lastThemeVoteAtMs = nowMs;
+        const handle = sanitizeHandle(rawHandle);
+        this.onThemeVote?.(votedSkin, handle);
+        if (this.enabled) {
+          const label = SKIN_LABELS[votedSkin];
+          void this.triggerLine({
+            priority: true,
+            mood: 'hype',
+            prompt: `Viewer ${handle} just used a chat vote to switch the VaultDrop arena theme to ${label}! Celebrate ${handle}'s theme pick in 1 cute energetic sentence!`,
+            fallback: `Purr-fect pick ${handle}! Welcome to the ${label} arena!`,
+          });
+        }
+      }
+      return;
+    }
+
     if (!this.enabled) {
       return;
     }
@@ -320,6 +391,34 @@ export class GeminiCohostService {
       mood: 'happy',
       prompt: `Live viewer ${handle} said in chat: "${comment}". Reply warmly and playfully in 1 short friendly sentence.`,
       fallback: `Hey ${handle}! Welcome to the VaultDrop squad, glad you're hanging out!`,
+    });
+  }
+
+  /**
+   * Keep the LIVE room engaging during quiet stretches (every 90s of silence)
+   * with fun chat prompts — ONLY runs while `isLiveActive` is true (live + overlay open)
+   * so zero Gemini API tokens are ever spent overnight while idle.
+   */
+  maybePromptQuietRoom(isLiveActive: boolean): void {
+    if (!this.enabled || !isLiveActive || this.inFlight) {
+      return;
+    }
+    const nowMs = this.now();
+    if (this.lastSpokeAtMs === 0) {
+      // Wait a full quiet interval after startup before speaking unprompted
+      this.lastSpokeAtMs = nowMs;
+      return;
+    }
+    if (nowMs - this.lastSpokeAtMs < QUIET_ROOM_INTERVAL_MS) {
+      return;
+    }
+    const item = QUIET_ROOM_PROMPTS[this.quietPromptIdx % QUIET_ROOM_PROMPTS.length];
+    this.quietPromptIdx += 1;
+    void this.triggerLine({
+      priority: false,
+      mood: 'happy',
+      prompt: item.prompt,
+      fallback: item.fallback,
     });
   }
 

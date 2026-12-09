@@ -210,6 +210,7 @@ export interface OverlayRaider {
   dmg: number;
   firstReachedAt: string;
   lastHitAt: string;
+  avatarUrl?: string | null;
 }
 
 export interface OverlaySnapshot {
@@ -244,6 +245,7 @@ export interface OverlaySnapshot {
   viewerCount?: number | null;
   oneShotShield?: boolean;
   safeArcadeMode?: boolean;
+  showAvatars?: boolean;
   cohostEnabled?: boolean;
   pausedForManualStart: boolean;
 }
@@ -256,6 +258,7 @@ export type OverlayDeltaEvent =
         vaultRunId: string;
         handle: string;
         tiktokUserId: string;
+        avatarUrl?: string | null;
         giftName: string;
         unitCoins: number;
         deltaCount: number;
@@ -279,7 +282,16 @@ export type OverlayDeltaEvent =
         damageMode: DamageMode;
       };
     }
-  | { type: 'like_update'; data: { likes: number; totalLikes?: number } }
+  | {
+      type: 'like_update';
+      data: {
+        likes: number;
+        totalLikes?: number;
+        deltaLikes?: number;
+        handle?: string;
+        avatarUrl?: string | null;
+      };
+    }
   | { type: 'frenzy_start'; data: { durationSec: number; likes: number } }
   | {
       type: 'overtime_start';

@@ -796,6 +796,37 @@ export function LiveOpsTab({
               >
                 🎁 Show Gift Rewards
               </button>
+              <span className="mx-0.5 h-4 w-px bg-[#252a38]" />
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() =>
+                  void dispatchCommand(
+                    'avatars:on',
+                    'queue_tier',
+                    { showAvatars: true },
+                    'TikTok Profile Avatars ON: viewer profile pics appear on orbiting orbs.',
+                  )
+                }
+                className="rounded-md border border-sky-500/40 bg-sky-500/15 hover:bg-sky-500/25 px-2.5 py-1 text-[11px] font-semibold text-sky-200 cursor-pointer disabled:opacity-50"
+              >
+                🖼️ Avatars ON
+              </button>
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() =>
+                  void dispatchCommand(
+                    'avatars:off',
+                    'queue_tier',
+                    { showAvatars: false },
+                    'Initials Only ON: viewer profile pictures hidden behind pastel initial orbs.',
+                  )
+                }
+                className="rounded-md border border-[#252a38] bg-[#10131b] hover:border-[#363e52] px-2.5 py-1 text-[11px] font-medium text-[#9aa3b5] hover:text-[#f3f5f9] cursor-pointer disabled:opacity-50"
+              >
+                🔤 Initials Only
+              </button>
             </div>
           </div>
 

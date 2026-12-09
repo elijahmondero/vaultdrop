@@ -870,6 +870,53 @@ describe('Engine Config & Local Loopback Overlay Server', () => {
       });
       ws.close();
       expect(JSON.parse(firstMsg)).toMatchObject({ type: 'snapshot' });
+    }, 20_000);
+
+    it('serves proxied /overlay/avatar/<hex>.img clips cleanly and rejects invalid avatar paths', async () => {
+      const { engine, logger } = createEngineHarness('simulator');
+      const samplePng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      const server = createLocalOverlayServer({
+        engine,
+        overlayDir: REAL_OVERLAY_DIR,
+        port: 0,
+        logger,
+        getAvatarClip: (id: string) =>
+          id === '0123456789abcdef' ? { bytes: samplePng, contentType: 'image/png' } : null,
+        getHealth: () => ({
+          ok: true,
+          uptimeSec: 1,
+          adapter: {
+            mode: 'simulator',
+            state: 'simulator',
+            username: 'simulator',
+            reconnectCount: 0,
+            lastEventAt: null,
+            lastError: null,
+          },
+          outboxPending: 0,
+          activeRunId: engine.getActiveRun().id,
+          vaultCode: engine.getActiveRun().vaultCode,
+          phase: 'active',
+          isSimulated: true,
+          overlayClients: 0,
+          memoryRssMb: 30,
+        }),
+      });
+      cleanups.push(() => server.stop());
+      const bound = await server.start();
+      const base = `http://127.0.0.1:${bound.port}`;
+
+      const okRes = await fetch(`${base}/overlay/avatar/0123456789abcdef.img`);
+      expect(okRes.status).toBe(200);
+      expect(okRes.headers.get('content-type')).toBe('image/png');
+      const okBytes = Buffer.from(await okRes.arrayBuffer());
+      expect(okBytes.equals(samplePng)).toBe(true);
+
+      const missRes = await fetch(`${base}/overlay/avatar/fedcba9876543210.img`);
+      expect(missRes.status).toBe(404);
+
+      const badRes = await fetch(`${base}/overlay/avatar/..%2Fsecret.img`);
+      expect(badRes.status).toBe(404);
     });
   });
 });

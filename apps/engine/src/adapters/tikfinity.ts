@@ -35,6 +35,7 @@ export interface TikFinityAdapterOptions {
   onAlert?: AdapterAlertHandler;
   onChat?: (handle: string, comment: string) => void;
   onMemberJoin?: (handle: string) => void;
+  resolveAvatarUrl?: (remoteUrl: string | null | undefined) => string | null;
   wsFactory?: (url: string) => TikFinityWebSocketLike;
   now?: () => number;
 }
@@ -67,6 +68,7 @@ export class TikFinityAdapter implements GiftAdapter {
   private readonly onAlert?: AdapterAlertHandler;
   private readonly onChat?: (handle: string, comment: string) => void;
   private readonly onMemberJoin?: (handle: string) => void;
+  private readonly resolveAvatarUrl?: (remoteUrl: string | null | undefined) => string | null;
   private readonly wsFactory: (url: string) => TikFinityWebSocketLike;
   private readonly now: () => number;
 
@@ -88,6 +90,7 @@ export class TikFinityAdapter implements GiftAdapter {
     this.onAlert = options.onAlert;
     this.onChat = options.onChat;
     this.onMemberJoin = options.onMemberJoin;
+    this.resolveAvatarUrl = options.resolveAvatarUrl;
     this.now = options.now ?? (() => Date.now());
     this.wsFactory = options.wsFactory ?? ((url: string) => new WebSocket(url));
   }
@@ -272,6 +275,9 @@ export class TikFinityAdapter implements GiftAdapter {
       const groupIdRaw = asIdString(data.groupId);
       const groupId = groupIdRaw !== '' ? groupIdRaw : undefined;
 
+      const rawAvatar = typeof data.profilePictureUrl === 'string' ? data.profilePictureUrl : null;
+      const avatarUrl = this.resolveAvatarUrl?.(rawAvatar) ?? null;
+
       ingestNormalizedGift({
         gift: {
           tiktokUserId,
@@ -284,6 +290,7 @@ export class TikFinityAdapter implements GiftAdapter {
           repeatEnd,
           groupId,
           occurredAtMs: nowMs,
+          avatarUrl,
         },
         source: this.mode,
         dedup: this.dedup,
@@ -303,10 +310,13 @@ export class TikFinityAdapter implements GiftAdapter {
         data.uniqueId ?? data.nickname ?? data.userId,
         'viewer',
       );
+      const rawAvatar = typeof data.profilePictureUrl === 'string' ? data.profilePictureUrl : null;
+      const avatarUrl = this.resolveAvatarUrl?.(rawAvatar) ?? null;
       this.engine.ingestLikes({
         handle,
         count,
         isSimulated: false,
+        avatarUrl,
       });
       return;
     }

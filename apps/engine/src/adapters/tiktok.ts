@@ -37,12 +37,30 @@ export interface TikTokConnectorAdapterOptions {
   onAlert?: AdapterAlertHandler;
   onChat?: (handle: string, comment: string) => void;
   onMemberJoin?: (handle: string) => void;
+  resolveAvatarUrl?: (remoteUrl: string | null | undefined) => string | null;
   connectorFactory?: (username: string) => TikTokLikeClient;
   now?: () => number;
 }
 
 function asNonEmptyString(value: unknown): string {
   return typeof value === 'string' ? value.trim() : '';
+}
+
+function extractRawAvatarUrl(raw: any): string | null {
+  const user = raw?.user ?? {};
+  const candidates = [
+    raw?.profilePictureUrl,
+    user?.profilePictureUrl,
+    user?.avatarThumb?.urlList?.[0],
+    user?.avatarThumb?.urls?.[0],
+    user?.profilePicture?.urls?.[0],
+  ];
+  for (const c of candidates) {
+    if (typeof c === 'string' && c.trim().startsWith('https://')) {
+      return c.trim();
+    }
+  }
+  return null;
 }
 
 function normalizeGiftPayload(raw: any, nowMs: number) {
@@ -105,6 +123,7 @@ function normalizeGiftPayload(raw: any, nowMs: number) {
     repeatEnd,
     groupId,
     occurredAtMs: nowMs,
+    rawAvatarUrl: extractRawAvatarUrl(raw),
   };
 }
 
@@ -122,6 +141,7 @@ export class TikTokConnectorAdapter implements GiftAdapter {
   private readonly onAlert?: AdapterAlertHandler;
   private readonly onChat?: (handle: string, comment: string) => void;
   private readonly onMemberJoin?: (handle: string) => void;
+  private readonly resolveAvatarUrl?: (remoteUrl: string | null | undefined) => string | null;
   private readonly connectorFactory: (username: string) => TikTokLikeClient;
   private readonly now: () => number;
 
@@ -143,6 +163,7 @@ export class TikTokConnectorAdapter implements GiftAdapter {
     this.onAlert = options.onAlert;
     this.onChat = options.onChat;
     this.onMemberJoin = options.onMemberJoin;
+    this.resolveAvatarUrl = options.resolveAvatarUrl;
     this.now = options.now ?? (() => Date.now());
     this.connectorFactory =
       options.connectorFactory ??
@@ -286,9 +307,10 @@ export class TikTokConnectorAdapter implements GiftAdapter {
       }
       const nowMs = this.now();
       this.lastEventAt = new Date(nowMs).toISOString();
-      const gift = normalizeGiftPayload(raw, nowMs);
+      const { rawAvatarUrl, ...giftBase } = normalizeGiftPayload(raw, nowMs);
+      const avatarUrl = this.resolveAvatarUrl?.(rawAvatarUrl) ?? null;
       ingestNormalizedGift({
-        gift,
+        gift: { ...giftBase, avatarUrl },
         source: this.mode,
         dedup: this.dedup,
         engine: this.engine,
@@ -314,10 +336,12 @@ export class TikTokConnectorAdapter implements GiftAdapter {
         asNonEmptyString(raw?.nickname) ||
         asNonEmptyString(user?.nickname);
       const fallbackId = asIdString(raw?.userId) || asIdString(user?.id) || 'viewer';
+      const avatarUrl = this.resolveAvatarUrl?.(extractRawAvatarUrl(raw)) ?? null;
       this.engine.ingestLikes({
         handle: formatTikTokHandle(rawHandle, fallbackId),
         count,
         isSimulated: false,
+        avatarUrl,
       });
     });
 

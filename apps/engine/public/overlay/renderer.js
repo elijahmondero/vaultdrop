@@ -213,6 +213,7 @@
     queuedTierName: null,
     oneShotShield: false,
     safeArcadeMode: true,
+    showAvatars: true,
     cohostEnabled: true,
     cohostBubble: null,
     pausedForManualStart: false,
@@ -383,6 +384,9 @@
     if (typeof snap.safeArcadeMode === 'boolean') {
       state.safeArcadeMode = snap.safeArcadeMode;
     }
+    if (typeof snap.showAvatars === 'boolean') {
+      state.showAvatars = snap.showAvatars;
+    }
     if (typeof snap.cohostEnabled === 'boolean') {
       state.cohostEnabled = snap.cohostEnabled;
     }
@@ -406,6 +410,12 @@
         handle,
         dmg: Math.max(0, Number(r.dmg) || 0),
         color: existing ? existing.color : hashColor(handle),
+        avatarUrl:
+          typeof r.avatarUrl === 'string' && r.avatarUrl.startsWith('/overlay/avatar/')
+            ? r.avatarUrl
+            : existing
+              ? existing.avatarUrl || null
+              : null,
         renderX: existing ? existing.renderX : CX + Math.cos(edgeAng) * 145,
         renderY: existing ? existing.renderY : CY + Math.sin(edgeAng) * 125,
         firstReachedAtMs,
@@ -434,6 +444,7 @@
         handle,
         dmg: 0,
         color: hashColor(handle),
+        avatarUrl: null,
         renderX: CX + Math.cos(edgeAng) * 145,
         renderY: CY + Math.sin(edgeAng) * 125,
         firstReachedAtMs: nowMs,
@@ -441,6 +452,10 @@
         lunge: 0,
       };
       state.players.set(handle, p);
+    }
+
+    if (typeof data.avatarUrl === 'string' && data.avatarUrl.startsWith('/overlay/avatar/')) {
+      p.avatarUrl = data.avatarUrl;
     }
 
     p.dmg += coins;
@@ -621,6 +636,49 @@
       case 'like_update': {
         if (msg.data) {
           state.likes = Math.max(0, Number(msg.data.likes) || 0);
+          const deltaLikes = Math.max(0, Number(msg.data.deltaLikes) || 0);
+          const likerHandle = msg.data.handle ? cleanHandle(msg.data.handle) : null;
+          const liker = likerHandle ? state.players.get(likerHandle) : null;
+          if (liker && typeof msg.data.avatarUrl === 'string' && msg.data.avatarUrl.startsWith('/overlay/avatar/')) {
+            liker.avatarUrl = msg.data.avatarUrl;
+          }
+          if (deltaLikes > 0) {
+            const burstCount = Math.min(3, Math.max(1, Math.ceil(deltaLikes / 12)));
+            for (let i = 0; i < burstCount; i += 1) {
+              const ang = Math.random() * Math.PI * 2;
+              const startX = liker ? liker.renderX : CX + Math.cos(ang) * 136;
+              const startY = liker ? liker.renderY : CY + Math.sin(ang) * 90;
+              if (state.projectiles.length >= MAX_PROJECTILES) {
+                state.projectiles.shift();
+              }
+              state.projectiles.push({
+                x: startX,
+                y: startY,
+                tx: CX + (Math.random() - 0.5) * 18,
+                ty: CY + (Math.random() - 0.5) * 18,
+                progress: 0,
+                speed: 0.08 + Math.random() * 0.04,
+                color: i % 2 === 0 ? '#f472b6' : '#fb7185',
+                width: 3.2,
+                shape: 'heart',
+              });
+            }
+            if (state.damageMode !== 'likes_only') {
+              state.bossSquash = Math.max(state.bossSquash, 0.25);
+              if (state.floatingTexts.length >= MAX_FLOATING) {
+                state.floatingTexts.shift();
+              }
+              state.floatingTexts.push({
+                x: CX + (Math.random() - 0.5) * 44,
+                y: CY - 34,
+                text: `+${deltaLikes.toLocaleString()} LIKES`,
+                color: '#f472b6',
+                size: 11.5,
+                life: 0.9,
+              });
+            }
+            playSfx('like');
+          }
         }
         break;
       }
@@ -825,6 +883,44 @@
   const HAS_STROKE_TEXT = typeof ctx.strokeText === 'function';
   const HAS_SET_TRANSFORM = typeof ctx.setTransform === 'function';
   const HAS_DRAW_IMAGE = typeof ctx.drawImage === 'function';
+
+  // Local proxied TikTok viewer avatar cache (zero external URLs; only `/overlay/avatar/<id>.img`)
+  const avatarImgCache = new Map();
+  function getLoadedAvatarImage(localUrl) {
+    if (!localUrl || typeof localUrl !== 'string' || !localUrl.startsWith('/overlay/avatar/')) {
+      return null;
+    }
+    if (typeof window.Image !== 'function') {
+      return null;
+    }
+    let entry = avatarImgCache.get(localUrl);
+    if (!entry) {
+      const img = new window.Image();
+      entry = { img, failed: false, retryAt: 0 };
+      img.onerror = () => {
+        entry.failed = true;
+        entry.retryAt = Date.now() + 2500;
+      };
+      img.onload = () => {
+        entry.failed = false;
+        needsImmediateRender = true;
+      };
+      img.src = localUrl;
+      avatarImgCache.set(localUrl, entry);
+      if (avatarImgCache.size > 120) {
+        const oldest = avatarImgCache.keys().next().value;
+        if (oldest !== undefined) avatarImgCache.delete(oldest);
+      }
+    } else if (entry.failed && Date.now() >= entry.retryAt) {
+      entry.failed = false;
+      entry.retryAt = Date.now() + 6000;
+      entry.img.src = `${localUrl}?r=${Date.now()}`;
+    }
+    if (!entry.failed && entry.img.complete && entry.img.naturalWidth > 0) {
+      return entry.img;
+    }
+    return null;
+  }
 
   // Optional custom PNGTuber drop-in images (/overlay/cohost/cohost-idle.png, cohost-talk.png, cohost-hype.png)
   const customCohostArt = { idle: null, talk: null, hype: null };
@@ -2452,7 +2548,11 @@
       ctx.lineWidth = pr.width;
       ctx.lineCap = 'round';
       ctx.stroke();
-      drawSparkStar(x, y, pr.width + 3.2, '#ffffff');
+      if (pr.shape === 'heart') {
+        drawHeartIcon(x, y, pr.width * 3.4, pr.color, '#fff1f2');
+      } else {
+        drawSparkStar(x, y, pr.width + 3.2, '#ffffff');
+      }
       ctx.restore();
       return pr.progress < 1;
     });
@@ -2474,21 +2574,32 @@
         ctx.fill();
       }
 
-      // Glossy 3D Bubble Body
-      const pal = p.color && p.color.top ? p.color : AVATAR_COLORS[0];
-      const avGrad = ctx.createLinearGradient(x, y - r, x, y + r);
-      avGrad.addColorStop(0, pal.top);
-      avGrad.addColorStop(1, pal.bot);
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fillStyle = avGrad;
-      ctx.fill();
+      // Glossy 3D Bubble Body (real TikTok avatar when loaded & enabled, else pastel initial orb)
+      const avatarImg =
+        state.showAvatars && HAS_CLIP && HAS_DRAW_IMAGE ? getLoadedAvatarImage(p.avatarUrl) : null;
+      if (avatarImg) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.clip();
+        ctx.drawImage(avatarImg, x - r, y - r, r * 2, r * 2);
+        ctx.restore();
+      } else {
+        const pal = p.color && p.color.top ? p.color : AVATAR_COLORS[0];
+        const avGrad = ctx.createLinearGradient(x, y - r, x, y + r);
+        avGrad.addColorStop(0, pal.top);
+        avGrad.addColorStop(1, pal.bot);
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fillStyle = avGrad;
+        ctx.fill();
 
-      // Specular crescent highlight on top-left of bubble
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.38)';
-      ctx.beginPath();
-      ctx.ellipse(x - r * 0.28, y - r * 0.34, r * 0.36, r * 0.2, -0.5, 0, Math.PI * 2);
-      ctx.fill();
+        // Specular crescent highlight on top-left of bubble
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.38)';
+        ctx.beginPath();
+        ctx.ellipse(x - r * 0.28, y - r * 0.34, r * 0.36, r * 0.2, -0.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
 
       // Crisp creamy/gold rim
       ctx.lineWidth = isLeader ? 3 : ring === 'inner' ? 2.2 : 1.6;
@@ -2497,12 +2608,14 @@
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.stroke();
 
-      // Rounded Initials
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `700 ${Math.max(9, Math.round(r * 0.72))}px ${FONT_DISPLAY}`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(p.handle.slice(1, 3).toUpperCase(), x, y + 1);
+      // Rounded Initials (when no real avatar image is drawn)
+      if (!avatarImg) {
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `700 ${Math.max(9, Math.round(r * 0.72))}px ${FONT_DISPLAY}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(p.handle.slice(1, 3).toUpperCase(), x, y + 1);
+      }
 
       // Vector Crown for #1 MVP
       if (isLeader) {

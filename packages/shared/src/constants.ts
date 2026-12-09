@@ -36,7 +36,7 @@ export const WARMUP_TIERS: {
     finalName: 'Final Tap',
     finalCoins: 0,
     netCoins: 0,
-    targetHp: 5000,
+    targetHp: 1500,
     damageMode: 'likes_only',
     isActive: true,
   },
