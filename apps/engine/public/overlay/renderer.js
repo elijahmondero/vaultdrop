@@ -4,7 +4,7 @@
   const W = 380;
   const H = 676;
   const CX = 190;
-  const CY = 384;
+  const CY = 336;
 
   const FONT_DISPLAY = "'Arial Rounded MT Bold', 'Segoe UI Rounded', 'Trebuchet MS', ui-rounded, sans-serif";
   const FONT_UI = "'Segoe UI Rounded', 'Arial Rounded MT Bold', 'Trebuchet MS', ui-rounded, sans-serif";
@@ -288,8 +288,8 @@
     const innerRot = t * 0.16;
     const outerRot = -t * 0.11;
 
-    const innerRx = total <= 6 ? 126 : 104;
-    const innerRy = total <= 6 ? 124 : 102;
+    const innerRx = total <= 6 ? 108 : 92;
+    const innerRy = total <= 6 ? 78 : 68;
     for (let idx = 0; idx < inner.length; idx += 1) {
       const p = inner[idx];
       const ang = innerRot + (idx / Math.max(1, inner.length)) * Math.PI * 2 - Math.PI / 2;
@@ -303,8 +303,8 @@
       positioned.push({ p, x, y, r, isLeader: idx === 0, ring: 'inner', rank: idx + 1 });
     }
 
-    const outerRx = 152;
-    const outerRy = 142;
+    const outerRx = 132;
+    const outerRy = 86;
     for (let idx = 0; idx < outerPool.length; idx += 1) {
       const p = outerPool[idx];
       const ang =
@@ -892,18 +892,18 @@
     const mood = state.cohostBubble ? state.cohostBubble.mood : 'happy';
     const isHype = mood === 'hype' || mood === 'celebrate' || mood === 'shock';
 
-    const cx = 338;
-    const cy = 539;
+    const cx = 342;
+    const cy = 382;
     const r = 19;
     const bounce = isTalking ? -talkLevel * 4.5 : Math.sin(t * 2.8) * 1.2;
     const drawY = cy + bounce;
 
-    // 1. Speech Bubble (takes priority cleanly beside Pip when speaking!)
+    // 1. Speech Bubble (takes priority cleanly beside Pip, above TikTok's bottom UI!)
     if (state.cohostBubble) {
-      const bx = 18;
-      const by = 532;
-      const bw = 282;
-      const bh = 48;
+      const bx = 16;
+      const by = 376;
+      const bw = 284;
+      const bh = 46;
       drawRoundedRect(bx, by + 2, bw, bh, 15);
       ctx.fillStyle = 'rgba(43, 24, 56, 0.14)';
       ctx.fill();
@@ -1224,8 +1224,8 @@
       ctx.stroke();
     }
 
-    // Crisp character nameplate ("PIP") cleanly below Pip's paws
-    drawRoundedRect(cx - 17, 575, 34, 13.5, 6.8);
+    // Crisp character nameplate ("PIP") cleanly below Pip's paws (above TikTok's Send Rose card)
+    drawRoundedRect(cx - 17, 418, 34, 13.5, 6.8);
     ctx.fillStyle = 'rgba(255, 241, 242, 0.96)';
     ctx.fill();
     ctx.lineWidth = 1.1;
@@ -1235,7 +1235,7 @@
     ctx.textBaseline = 'middle';
     ctx.font = `800 7.5px ${FONT_UI}`;
     ctx.fillStyle = '#9f1239';
-    ctx.fillText('PIP', cx, 582);
+    ctx.fillText('PIP', cx, 425);
     ctx.restore();
   }
 
@@ -1840,7 +1840,7 @@
     const isBeta = mode === 'beta';
     // Neatly tucked at left of crowd-pill row so it never touches the header title
     const bx = 18;
-    const by = 195;
+    const by = 225;
     const bw = isBeta ? 46 : 58;
     const bh = 16;
     drawRoundedRect(bx, by, bw, bh, 8);
@@ -2085,15 +2085,15 @@
     fillStickerText(
       titleStr,
       W / 2,
-      38,
+      30,
       '#ffffff',
       theme.titleStroke || '#5b1e3d',
       5,
     );
 
     // 3. Two Crystal-Clear Prize Pills (or Ranking-Only Warm-Up Pill)
-    const pillY = 54;
-    const pillH = 22;
+    const pillY = 45;
+    const pillH = 21;
     const isLikesOnly = state.damageMode === 'likes_only';
     const isOneCoinOnly = state.damageMode === 'one_coin_only';
 
@@ -2166,9 +2166,9 @@
 
     // 4. Candy-Gloss Boss HP / Overtime Bar
     const barX = 18;
-    const barY = 84;
+    const barY = 72;
     const barW = W - 36;
-    const barH = 27;
+    const barH = 25;
 
     if (state.phase === 'overtime') {
       const otRatio = Math.max(0, Math.min(1, state.overtimeLeft / Math.max(1, state.overtimeDurationSec)));
@@ -2207,9 +2207,9 @@
     const p3 = top[2];
 
     const lbX = 18;
-    const lbY = 119;
+    const lbY = 103;
     const lbW = W - 36;
-    const lbH = 66;
+    const lbH = 60;
     drawRoundedRect(lbX, lbY + 2, lbW, lbH, 16);
     ctx.fillStyle = 'rgba(43, 24, 56, 0.10)';
     ctx.fill();
@@ -2221,11 +2221,11 @@
     ctx.stroke();
 
     // Inner gold highlight strip for #1 MVP
-    drawRoundedRect(lbX + 6, lbY + 6, lbW - 12, 27, 10);
+    drawRoundedRect(lbX + 6, lbY + 5, lbW - 12, 25, 10);
     ctx.fillStyle = theme.mvpRowBg || 'rgba(255, 214, 102, 0.34)';
     ctx.fill();
 
-    drawCrownIcon(lbX + 22, lbY + 19.5, 14);
+    drawCrownIcon(lbX + 22, lbY + 17.5, 13.5);
     ctx.textAlign = 'left';
     ctx.font = `800 13px ${FONT_UI}`;
     ctx.fillStyle = theme.mvpInk || '#8a4300';
@@ -2236,24 +2236,113 @@
         : isOneCoinOnly
           ? 'Send 1-coin Roses for #1!'
           : 'Send any gift to claim #1!';
-    ctx.fillText(p1 ? `#1  ${p1.handle}` : emptyPrompt, lbX + 35, lbY + 20);
+    ctx.fillText(p1 ? `#1  ${p1.handle}` : emptyPrompt, lbX + 35, lbY + 18);
 
     const scoreUnit = isLikesOnly ? 'LIKES' : 'DMG';
     ctx.textAlign = 'right';
     ctx.font = `900 12px ${FONT_UI}`;
     ctx.fillStyle = theme.mvpInk || '#8a4300';
-    ctx.fillText(p1 ? `${p1.dmg.toLocaleString()} ${scoreUnit}` : `0 ${scoreUnit}`, lbX + lbW - 14, lbY + 20);
+    ctx.fillText(p1 ? `${p1.dmg.toLocaleString()} ${scoreUnit}` : `0 ${scoreUnit}`, lbX + lbW - 14, lbY + 18);
 
     // #2 and #3 medals
-    drawMedalBadge(lbX + 20, lbY + 49, 7.5, 2);
+    drawMedalBadge(lbX + 20, lbY + 45, 7.2, 2);
     ctx.textAlign = 'left';
     ctx.font = `800 11px ${FONT_UI}`;
     ctx.fillStyle = theme.inkMain || '#2b1838';
-    ctx.fillText(p2 ? `${p2.handle} (${p2.dmg.toLocaleString()})` : '#2 Open', lbX + 32, lbY + 49.5);
+    ctx.fillText(p2 ? `${p2.handle} (${p2.dmg.toLocaleString()})` : '#2 Open', lbX + 32, lbY + 45.5);
 
-    drawMedalBadge(lbX + lbW / 2 + 12, lbY + 49, 7.5, 3);
+    drawMedalBadge(lbX + lbW / 2 + 12, lbY + 45, 7.2, 3);
     ctx.fillStyle = theme.inkSub || '#573c66';
-    ctx.fillText(p3 ? `${p3.handle} (${p3.dmg.toLocaleString()})` : '#3 Open', lbX + lbW / 2 + 24, lbY + 49.5);
+    ctx.fillText(p3 ? `${p3.handle} (${p3.dmg.toLocaleString()})` : '#3 Open', lbX + lbW / 2 + 24, lbY + 45.5);
+
+    // 5b. TikTok Mobile Safe-Zone Hall of Fame & Candy Free Likes Frenzy Dock (right under Podium!)
+    const dockX = 18;
+    const dockY = 169;
+    const dockW = W - 36;
+    const dockH = 48;
+    drawRoundedRect(dockX, dockY + 2, dockW, dockH, 14);
+    ctx.fillStyle = 'rgba(43, 24, 56, 0.10)';
+    ctx.fill();
+    drawRoundedRect(dockX, dockY, dockW, dockH, 14);
+    ctx.fillStyle = theme.cardBg;
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = theme.cardBorder;
+    ctx.stroke();
+
+    // Hall of Fame / Status Row
+    ctx.textAlign = 'center';
+    if (isLikesOnly) {
+      ctx.font = `800 9.8px ${FONT_UI}`;
+      ctx.fillStyle = '#9d174d';
+      ctx.fillText(
+        state.safeArcadeMode
+          ? 'FREE LIKES WARM-UP • TAP LIKES TO RANK #1!'
+          : 'FREE WARM-UP • NO PRIZE • TAP LIKES TO RANK #1!',
+        W / 2,
+        dockY + 12.5,
+      );
+    } else if (state.verifiedTicker.length > 0) {
+      const tickIdx = Math.floor(t / 4) % state.verifiedTicker.length;
+      const tick = state.verifiedTicker[tickIdx];
+      const msg = state.safeArcadeMode
+        ? `HALL OF FAME: ${tick.handle} — Vault Champion!`
+        : `VERIFIED DROP: ${tick.handle} won ${tick.prize}`;
+      ctx.font = `800 9.8px ${FONT_UI}`;
+      const tw = ctx.measureText(msg).width;
+      if (state.safeArcadeMode) {
+        drawCrownIcon(W / 2 - tw / 2 - 10, dockY + 12, 10);
+        ctx.fillStyle = '#8a4300';
+      } else {
+        drawCheckBadge(W / 2 - tw / 2 - 10, dockY + 12, 6);
+        ctx.fillStyle = theme.verifiedInk || '#047857';
+      }
+      ctx.fillText(msg, W / 2 + 5, dockY + 12.5);
+    } else {
+      ctx.font = `800 9.8px ${FONT_UI}`;
+      ctx.fillStyle = theme.inkSub || '#573c66';
+      ctx.fillText(
+        state.safeArcadeMode
+          ? 'TEAM UP & TAP LIKES TO CRACK THE VAULT!'
+          : isOneCoinOnly
+            ? 'SEND 1-COIN ROSES TO CRACK THE VAULT!'
+            : 'TAP LIKES & SEND GIFTS TO CRACK THE VAULT!',
+        W / 2,
+        dockY + 12.5,
+      );
+    }
+
+    // Candy-Pink Free Likes Frenzy Capsule
+    const fBarX = dockX + 10;
+    const fBarY = dockY + 23;
+    const fBarW = dockW - 20;
+    const fBarH = 19;
+    const likeRatio = state.frenzyTime > 0 ? 1 : Math.min(1, state.likes / 1000);
+    drawCandyBar(
+      fBarX,
+      fBarY,
+      fBarW,
+      fBarH,
+      Math.max(0.06, likeRatio),
+      state.frenzyTime > 0 ? ['#ff4d6d', '#f472b6', '#fde047'] : ['#ec4899', '#f472b6', '#fda4af'],
+      t,
+    );
+
+    const heartPulse = state.frenzyTime > 0 ? 1 + Math.sin(t * 14) * 0.18 : 1;
+    drawHeartIcon(fBarX + 15, fBarY + fBarH / 2 + 0.5, 10 * heartPulse, '#fff1f2', '#be185d');
+
+    ctx.textAlign = 'center';
+    ctx.font = `800 9.8px ${FONT_UI}`;
+    fillStickerText(
+      state.frenzyTime > 0
+        ? `FRENZY ACTIVE (${state.frenzyTime.toFixed(1)}s) — TAP LIKES!`
+        : `FREE LIKES FRENZY  ${state.likes} / 1,000`,
+      W / 2 + 6,
+      fBarY + fBarH / 2 + 0.5,
+      '#ffffff',
+      'rgba(90, 14, 48, 0.75)',
+      2.4,
+    );
 
     // 6. Friendly Crowd / Onboarding Pill + Queued Next Tier Pill
     const stage = computeStageLayout(t);
@@ -2268,9 +2357,9 @@
               : 'SEND ANY GIFT TO HIT THE VAULT!'
         : `${stage.total} RAIDERS • ${stage.onStage} ON STAGE (${Math.round(stage.crowdScale * 100)}%)`;
 
-    ctx.font = `800 10px ${FONT_UI}`;
-    const cPillW = Math.max(198, ctx.measureText(pillText).width + 26);
-    drawRoundedRect(W / 2 - cPillW / 2, 193, cPillW, 20, 10);
+    ctx.font = `800 9.5px ${FONT_UI}`;
+    const cPillW = Math.max(190, ctx.measureText(pillText).width + 24);
+    drawRoundedRect(W / 2 - cPillW / 2, 223, cPillW, 18, 9);
     ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
     ctx.fill();
     ctx.lineWidth = 1.2;
@@ -2279,7 +2368,7 @@
 
     ctx.textAlign = 'center';
     ctx.fillStyle = theme.inkMain || '#2b1838';
-    ctx.fillText(pillText, W / 2, 203.5);
+    ctx.fillText(pillText, W / 2, 232.5);
     drawSandboxBadge();
 
     if (
@@ -2288,7 +2377,7 @@
       window.VaultOverlaySfx.needsUserGesture()
     ) {
       const sW = 74;
-      drawRoundedRect(W - 18 - sW, 195, sW, 16, 8);
+      drawRoundedRect(W - 18 - sW, 224, sW, 16, 8);
       ctx.fillStyle = 'rgba(255, 255, 255, 0.90)';
       ctx.fill();
       ctx.lineWidth = 1.2;
@@ -2297,33 +2386,33 @@
       ctx.font = `800 7.5px ${FONT_UI}`;
       ctx.textAlign = 'center';
       ctx.fillStyle = '#0369a1';
-      ctx.fillText('TAP FOR AUDIO', W - 18 - sW / 2, 203.5);
+      ctx.fillText('TAP FOR AUDIO', W - 18 - sW / 2, 232.5);
     }
 
     if (state.queuedTierName) {
       const nextText = `NEXT: ${state.queuedTierName.toUpperCase()}`;
-      ctx.font = `800 9.5px ${FONT_UI}`;
-      const nPillW = Math.max(134, ctx.measureText(nextText).width + 22);
-      drawRoundedRect(W / 2 - nPillW / 2, 217, nPillW, 18, 9);
+      ctx.font = `800 9px ${FONT_UI}`;
+      const nPillW = Math.max(130, ctx.measureText(nextText).width + 20);
+      drawRoundedRect(W / 2 - nPillW / 2, 244, nPillW, 16, 8);
       ctx.fillStyle = 'rgba(255, 247, 214, 0.92)';
       ctx.fill();
       ctx.lineWidth = 1.2;
       ctx.strokeStyle = '#f59e0b';
       ctx.stroke();
       ctx.fillStyle = '#8a4300';
-      ctx.fillText(nextText, W / 2, 226.5);
+      ctx.fillText(nextText, W / 2, 252.5);
     }
 
-    // 7. Soft Pastel Arena Orbit Guides
+    // 7. Soft Pastel Arena Orbit Guides (sized inside TikTok Mobile Safe Zone)
     ctx.save();
     ctx.strokeStyle = theme.orbitStroke || 'rgba(43, 24, 56, 0.14)';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
-    ctx.ellipse(CX, CY, stage.total <= 6 ? 126 : 104, stage.total <= 6 ? 124 : 102, 0, 0, Math.PI * 2);
+    ctx.ellipse(CX, CY, stage.total <= 6 ? 108 : 92, stage.total <= 6 ? 78 : 68, 0, 0, Math.PI * 2);
     ctx.stroke();
     if (stage.total > 6) {
       ctx.beginPath();
-      ctx.ellipse(CX, CY, 152, 142, 0, 0, Math.PI * 2);
+      ctx.ellipse(CX, CY, 132, 86, 0, 0, Math.PI * 2);
       ctx.stroke();
     }
     ctx.restore();
@@ -2472,12 +2561,12 @@
       return ft.life > 0;
     });
 
-    // 14. Cozy Spotlight Banner (yields cleanly when Pip's AI speech bubble is active)
+    // 14. Cozy Spotlight Banner (above TikTok bottom UI; yields when Pip's speech bubble is active)
     if (state.spotlight && !(state.cohostEnabled && state.cohostBubble)) {
-      const spX = 18;
-      const spY = 534;
-      const spW = state.cohostEnabled ? 286 : W - 36;
-      const spH = 48;
+      const spX = 16;
+      const spY = 376;
+      const spW = state.cohostEnabled ? 286 : W - 32;
+      const spH = 46;
       drawRoundedRect(spX, spY + 2, spW, spH, 15);
       ctx.fillStyle = 'rgba(43, 24, 56, 0.14)';
       ctx.fill();
@@ -2500,115 +2589,27 @@
       ctx.textAlign = 'left';
       ctx.font = `700 12px ${FONT_DISPLAY}`;
       ctx.fillStyle = theme.inkMain || '#2b1838';
-      ctx.fillText(state.spotlight.text, spX + 42, spY + 18);
+      ctx.fillText(state.spotlight.text, spX + 42, spY + 17);
       ctx.font = `700 10px ${FONT_UI}`;
       ctx.fillStyle = theme.inkSub || '#573c66';
-      ctx.fillText(state.spotlight.sub, spX + 42, spY + 35);
+      ctx.fillText(state.spotlight.sub, spX + 42, spY + 33);
     }
 
-    // 14b. Built-in Kawaii PNGTuber AI Co-Host ("Pip") + Speech Bubble
+    // 14b. Built-in Kawaii PNGTuber Cat Co-Host ("Pip") + Speech Bubble
+    // Bottom y=440..676 intentionally stays open pastel scenery as the TikTok Mobile Chat Safe Zone!
     drawCohostPngtuber(theme, t);
 
-    // 15. Bottom Verified Drop & Candy Free Likes Frenzy Dock
-    const dockX = 18;
-    const dockY = 590;
-    const dockW = W - 36;
-    const dockH = 70;
-    drawRoundedRect(dockX, dockY + 2, dockW, dockH, 16);
-    ctx.fillStyle = 'rgba(43, 24, 56, 0.10)';
-    ctx.fill();
-    drawRoundedRect(dockX, dockY, dockW, dockH, 16);
-    ctx.fillStyle = theme.cardBg;
-    ctx.fill();
-    ctx.lineWidth = 1.8;
-    ctx.strokeStyle = theme.cardBorder;
-    ctx.stroke();
-
-    // Verified Drop / Hall of Fame Row
-    ctx.textAlign = 'center';
-    if (isLikesOnly) {
-      ctx.font = `800 10.5px ${FONT_UI}`;
-      ctx.fillStyle = '#9d174d';
-      ctx.fillText(
-        state.safeArcadeMode
-          ? 'FREE LIKES WARM-UP • TAP LIKES TO RANK #1!'
-          : 'FREE WARM-UP • NO PRIZE • TAP LIKES TO RANK #1!',
-        W / 2,
-        dockY + 18.5,
-      );
-    } else if (state.verifiedTicker.length > 0) {
-      const tickIdx = Math.floor(t / 4) % state.verifiedTicker.length;
-      const tick = state.verifiedTicker[tickIdx];
-      const msg = state.safeArcadeMode
-        ? `HALL OF FAME: ${tick.handle} — Vault Champion!`
-        : `VERIFIED DROP: ${tick.handle} won ${tick.prize}`;
-      ctx.font = `800 10.5px ${FONT_UI}`;
-      const tw = ctx.measureText(msg).width;
-      if (state.safeArcadeMode) {
-        drawCrownIcon(W / 2 - tw / 2 - 11, dockY + 18, 11);
-        ctx.fillStyle = '#8a4300';
-      } else {
-        drawCheckBadge(W / 2 - tw / 2 - 11, dockY + 18, 6.5);
-        ctx.fillStyle = theme.verifiedInk || '#047857';
-      }
-      ctx.fillText(msg, W / 2 + 5, dockY + 18.5);
-    } else {
-      ctx.font = `800 10.5px ${FONT_UI}`;
-      ctx.fillStyle = theme.inkSub || '#573c66';
-      ctx.fillText(
-        state.safeArcadeMode
-          ? 'TEAM UP & TAP LIKES TO CRACK THE VAULT!'
-          : isOneCoinOnly
-            ? 'SEND 1-COIN ROSES TO CRACK THE VAULT!'
-            : 'TAP LIKES & SEND GIFTS TO CRACK THE VAULT!',
-        W / 2,
-        dockY + 18.5,
-      );
-    }
-
-    // Candy-Pink Free Likes Frenzy Capsule
-    const fBarX = dockX + 12;
-    const fBarY = dockY + 34;
-    const fBarW = dockW - 24;
-    const fBarH = 22;
-    const likeRatio = state.frenzyTime > 0 ? 1 : Math.min(1, state.likes / 1000);
-    drawCandyBar(
-      fBarX,
-      fBarY,
-      fBarW,
-      fBarH,
-      Math.max(0.06, likeRatio),
-      state.frenzyTime > 0 ? ['#ff4d6d', '#f472b6', '#fde047'] : ['#ec4899', '#f472b6', '#fda4af'],
-      t,
-    );
-
-    const heartPulse = state.frenzyTime > 0 ? 1 + Math.sin(t * 14) * 0.18 : 1;
-    drawHeartIcon(fBarX + 16, fBarY + fBarH / 2 + 0.5, 11 * heartPulse, '#fff1f2', '#be185d');
-
-    ctx.textAlign = 'center';
-    ctx.font = `800 10.5px ${FONT_UI}`;
-    fillStickerText(
-      state.frenzyTime > 0
-        ? `FRENZY ACTIVE (${state.frenzyTime.toFixed(1)}s) — TAP LIKES!`
-        : `FREE LIKES FRENZY  ${state.likes} / 1,000`,
-      W / 2 + 6,
-      fBarY + fBarH / 2 + 0.5,
-      '#ffffff',
-      'rgba(90, 14, 48, 0.75)',
-      2.6,
-    );
-
-    // 16. Joyful Celebration Screen
+    // 16. Joyful Celebration Screen (positioned cleanly above TikTok's bottom UI)
     if (state.phase === 'celebrate' || (state.phase === 'completed' && state.pausedForManualStart)) {
       ctx.fillStyle = 'rgba(18, 14, 42, 0.88)';
       ctx.fillRect(0, 0, W, H);
 
       // Cute open-eyed Vault Buddy celebrating at top
-      drawBoss(W / 2, 165, t, 0, theme, true);
+      drawBoss(W / 2, 118, t, 0, theme, true);
 
       ctx.textAlign = 'center';
-      ctx.font = `700 28px ${FONT_DISPLAY}`;
-      fillStickerText('VAULT OPENED!', W / 2, 248, '#ffe066', '#4c1d95', 5);
+      ctx.font = `700 26px ${FONT_DISPLAY}`;
+      fillStickerText('VAULT OPENED!', W / 2, 192, '#ffe066', '#4c1d95', 5);
 
       const mvp = state.mvpHandle || (p1 ? p1.handle : '@Winner');
       const finalBlow = state.finalBlowHandle || mvp;
@@ -2616,14 +2617,14 @@
       // MVP Winner Card
       const isNoRewardRound = isLikesOnly || (state.mvpCoins === 0 && state.finalCoins === 0);
       const hideRewardDetails = isNoRewardRound || state.safeArcadeMode;
-      drawRoundedRect(26, 276, W - 52, 84, 18);
+      drawRoundedRect(26, 214, W - 52, 74, 16);
       ctx.fillStyle = 'rgba(255, 224, 102, 0.16)';
       ctx.fill();
       ctx.lineWidth = 2;
       ctx.strokeStyle = '#ffe066';
       ctx.stroke();
-      drawCrownIcon(W / 2, 296, 20);
-      ctx.font = `700 18px ${FONT_DISPLAY}`;
+      drawCrownIcon(W / 2, 232, 18);
+      ctx.font = `700 17px ${FONT_DISPLAY}`;
       ctx.fillStyle = '#ffffff';
       ctx.fillText(
         isNoRewardRound
@@ -2632,9 +2633,9 @@
             ? `#1 MVP CHAMPION: ${mvp}`
             : `MVP: ${mvp}`,
         W / 2,
-        323,
+        256,
       );
-      ctx.font = `800 12.5px ${FONT_UI}`;
+      ctx.font = `800 11.5px ${FONT_UI}`;
       ctx.fillStyle = '#6ee7b7';
       ctx.fillText(
         isNoRewardRound
@@ -2643,18 +2644,18 @@
             ? 'HALL OF FAME CROWN • TOP DAMAGE LEADER'
             : `LIVE DROP: ${state.prizeName} (${state.mvpCoins.toLocaleString()} coins)`,
         W / 2,
-        346,
+        276,
       );
 
       // Final Blow Winner Card
-      drawRoundedRect(26, 374, W - 52, 74, 18);
+      drawRoundedRect(26, 298, W - 52, 66, 16);
       ctx.fillStyle = 'rgba(125, 211, 252, 0.14)';
       ctx.fill();
       ctx.lineWidth = 1.8;
       ctx.strokeStyle = '#7dd3fc';
       ctx.stroke();
-      drawBoltIcon(W / 2 - 78, 401, 14, '#7dd3fc');
-      ctx.font = `700 15px ${FONT_DISPLAY}`;
+      drawBoltIcon(W / 2 - 78, 322, 13, '#7dd3fc');
+      ctx.font = `700 14.5px ${FONT_DISPLAY}`;
       ctx.fillStyle = '#e0f2fe';
       ctx.fillText(
         isNoRewardRound
@@ -2663,9 +2664,9 @@
             ? `BOSS SLAYER: ${finalBlow}`
             : `LAST HIT: ${finalBlow}`,
         W / 2 + 8,
-        402,
+        323,
       );
-      ctx.font = `700 12px ${FONT_UI}`;
+      ctx.font = `700 11.5px ${FONT_UI}`;
       ctx.fillStyle = '#f1f5f9';
       ctx.fillText(
         isNoRewardRound
@@ -2674,27 +2675,27 @@
             ? 'Landed the Crushing Final Blow!'
             : `Bonus Gift: ${state.finalName} (${state.finalCoins.toLocaleString()} coins)`,
         W / 2,
-        428,
+        347,
       );
 
       // Friendly Instruction Pill
-      drawRoundedRect(34, 468, W - 68, 34, 17);
+      drawRoundedRect(34, 376, W - 68, 30, 15);
       ctx.fillStyle = 'rgba(244, 114, 182, 0.22)';
       ctx.fill();
       ctx.lineWidth = 1.4;
       ctx.strokeStyle = '#f9a8d4';
       ctx.stroke();
-      ctx.font = `800 11.5px ${FONT_UI}`;
+      ctx.font = `800 11px ${FONT_UI}`;
       ctx.fillStyle = '#fff1f2';
       ctx.fillText(
         hideRewardDetails
           ? 'GG Team! Get ready for the next Vault!'
           : 'DM us when you go LIVE to claim your gift!',
         W / 2,
-        485.5,
+        391.5,
       );
 
-      ctx.font = `700 12px ${FONT_UI}`;
+      ctx.font = `700 11.5px ${FONT_UI}`;
       ctx.fillStyle = '#cbd5e1';
       ctx.fillText(
         state.pausedForManualStart
@@ -2703,7 +2704,7 @@
             ? `Next: ${state.queuedTierName} in ${Math.ceil(state.celebrateLeft)}s...`
             : `Next Vault opening in ${Math.ceil(state.celebrateLeft)}s...`,
         W / 2,
-        522,
+        424,
       );
     }
 
