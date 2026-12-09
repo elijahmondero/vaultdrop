@@ -218,7 +218,9 @@
     cohostBubble: null,
     pipPetTime: 0,
     pipDanceTime: 0,
-    attractTimer: 3.2,
+    demoAttackers: [],
+    demoSpawnTimer: 0.4,
+    demoHintTimer: 5.0,
     pausedForManualStart: false,
     players: new Map(),
     sortedPlayers: [],
@@ -2777,56 +2779,140 @@
     }
     ctx.restore();
 
-    // 7b. Honest Attract Mode (when 0 real raiders): Pip tosses playful practice hearts
-    // every ~7.5s so empty rooms look lively & playable in FYP previews (zero fake HP/players!)
+    // 7b. Roaming Zero-Damage Demo Attackers (ONLY when 0 real raiders are on stage):
+    // Cute pastel arcade buddies pop in, orbit, toss playful zero-damage hits, and fade out;
+    // they vanish immediately the instant any real viewer joins!
     if (stage.total === 0 && state.phase === 'active') {
-      state.attractTimer -= dt;
-      if (state.attractTimer <= 0) {
-        state.attractTimer = 7.5;
-        const attractHints = ['TRY !zap!', 'TRY !pet!', 'TAP TO JOIN!', 'TRY !confetti!'];
-        const hintText = attractHints[Math.floor(t / 7) % attractHints.length];
-        if (state.projectiles.length >= MAX_PROJECTILES) {
-          state.projectiles.shift();
-        }
-        state.projectiles.push({
-          x: 332,
-          y: 374,
-          tx: CX + (Math.random() - 0.5) * 16,
-          ty: CY + (Math.random() - 0.5) * 16,
-          progress: 0,
-          speed: 0.065,
-          color: '#f472b6',
-          width: 3.4,
-          shape: 'heart',
-        });
-        state.bossSquash = Math.max(state.bossSquash, 0.35);
-        for (let i = 0; i < 6; i += 1) {
-          if (state.particles.length >= MAX_PARTICLES) state.particles.shift();
-          const ang = Math.random() * Math.PI * 2;
-          const spd = 1.1 + Math.random() * 2.1;
-          state.particles.push({
-            x: CX,
-            y: CY,
-            vx: Math.cos(ang) * spd,
-            vy: Math.sin(ang) * spd - 0.6,
-            r: 2.6 + Math.random() * 2.0,
-            shape: i % 2 === 0 ? 'heart' : 'star',
-            color: i % 2 === 0 ? '#f472b6' : '#ffe066',
-            life: 0.95,
-          });
-        }
-        if (state.floatingTexts.length >= MAX_FLOATING) state.floatingTexts.shift();
-        state.floatingTexts.push({
-          x: CX + (Math.random() - 0.5) * 34,
-          y: CY - 46,
-          text: hintText,
-          color: '#ffe066',
-          size: 12.5,
-          life: 1.05,
+      const demoNames = ['Mochi', 'Boba', 'Puff', 'Lumi', 'Nori', 'Koko', 'Yuzu', 'Taro'];
+      state.demoSpawnTimer -= dt;
+      if (state.demoSpawnTimer <= 0 && state.demoAttackers.length < 4) {
+        state.demoSpawnTimer = state.demoAttackers.length < 2 ? 0.9 : 2.8 + Math.random() * 2.4;
+        const used = new Set(state.demoAttackers.map((d) => d.name));
+        const pool = demoNames.filter((n) => !used.has(n));
+        const name = pool.length > 0 ? pool[Math.floor(Math.random() * pool.length)] : 'Mochi';
+        const maxLife = 9.5 + Math.random() * 5.5;
+        state.demoAttackers.push({
+          name,
+          initials: name.slice(0, 2).toUpperCase(),
+          color: hashColor(name + String(Math.floor(t))),
+          angle: Math.random() * Math.PI * 2,
+          speed: (Math.random() > 0.5 ? 1 : -1) * (0.18 + Math.random() * 0.14),
+          r: 16 + Math.floor(Math.random() * 4),
+          lunge: 0,
+          attackTimer: 1.2 + Math.random() * 1.8,
+          age: 0,
+          maxLife,
+          bobPhase: Math.random() * Math.PI * 2,
         });
       }
-    } else {
-      state.attractTimer = 4.0;
+
+      state.demoHintTimer -= dt;
+      const nextDemoAttackers = [];
+      for (let i = 0; i < state.demoAttackers.length; i += 1) {
+        const d = state.demoAttackers[i];
+        d.age += dt;
+        d.angle += d.speed * dt;
+        if (d.lunge > 0) d.lunge = Math.max(0, d.lunge - dt * 4.5);
+        d.attackTimer -= dt;
+
+        const pull = d.lunge * 14;
+        const dx = CX + Math.cos(d.angle) * (108 - pull);
+        const dy = CY + Math.sin(d.angle) * (78 - pull * 0.85) + Math.sin(t * 2.4 + d.bobPhase) * 2.2;
+        d.renderX = dx;
+        d.renderY = dy;
+
+        if (d.attackTimer <= 0 && d.age > 0.6 && d.age < d.maxLife - 0.9) {
+          d.attackTimer = 2.6 + Math.random() * 2.2;
+          d.lunge = 1;
+          if (state.projectiles.length >= MAX_PROJECTILES) state.projectiles.shift();
+          const useHeart = Math.random() > 0.35;
+          state.projectiles.push({
+            x: dx,
+            y: dy,
+            tx: CX + (Math.random() - 0.5) * 18,
+            ty: CY + (Math.random() - 0.5) * 18,
+            progress: 0,
+            speed: 0.085,
+            color: useHeart ? '#f472b6' : '#ffe066',
+            width: 3.0,
+            shape: useHeart ? 'heart' : 'star',
+          });
+          state.bossSquash = Math.max(state.bossSquash, 0.28);
+          for (let k = 0; k < 4; k += 1) {
+            if (state.particles.length >= MAX_PARTICLES) state.particles.shift();
+            const ang = Math.random() * Math.PI * 2;
+            const spd = 1.0 + Math.random() * 1.9;
+            state.particles.push({
+              x: CX,
+              y: CY,
+              vx: Math.cos(ang) * spd,
+              vy: Math.sin(ang) * spd - 0.5,
+              r: 2.3 + Math.random() * 1.8,
+              shape: k % 2 === 0 ? 'heart' : 'star',
+              color: k % 2 === 0 ? '#f472b6' : '#ffe066',
+              life: 0.85,
+            });
+          }
+          if (state.demoHintTimer <= 0) {
+            state.demoHintTimer = 6.5;
+            const attractHints = ['TRY !zap!', 'TRY !pet!', 'TAP TO JOIN!', 'TRY !confetti!'];
+            const hintText = attractHints[Math.floor(t / 6) % attractHints.length];
+            if (state.floatingTexts.length >= MAX_FLOATING) state.floatingTexts.shift();
+            state.floatingTexts.push({
+              x: CX + (Math.random() - 0.5) * 34,
+              y: CY - 46,
+              text: hintText,
+              color: '#ffe066',
+              size: 12,
+              life: 1.0,
+            });
+          }
+        }
+
+        if (d.age < d.maxLife) {
+          nextDemoAttackers.push(d);
+        } else {
+          // Cute sparkle poof when a demo attacker disappears
+          for (let k = 0; k < 5; k += 1) {
+            if (state.particles.length >= MAX_PARTICLES) state.particles.shift();
+            const ang = (k / 5) * Math.PI * 2;
+            state.particles.push({
+              x: dx,
+              y: dy,
+              vx: Math.cos(ang) * 1.3,
+              vy: Math.sin(ang) * 1.3,
+              r: 2.4,
+              shape: 'star',
+              color: d.color.top,
+              life: 0.7,
+            });
+          }
+        }
+      }
+      state.demoAttackers = nextDemoAttackers;
+    } else if (state.demoAttackers.length > 0) {
+      // Real viewer joined! Poof all demo attackers immediately
+      for (let i = 0; i < state.demoAttackers.length; i += 1) {
+        const d = state.demoAttackers[i];
+        if (typeof d.renderX === 'number' && typeof d.renderY === 'number') {
+          for (let k = 0; k < 4; k += 1) {
+            if (state.particles.length >= MAX_PARTICLES) state.particles.shift();
+            const ang = (k / 4) * Math.PI * 2;
+            state.particles.push({
+              x: d.renderX,
+              y: d.renderY,
+              vx: Math.cos(ang) * 1.4,
+              vy: Math.sin(ang) * 1.4,
+              r: 2.4,
+              shape: 'star',
+              color: '#ffe066',
+              life: 0.65,
+            });
+          }
+        }
+      }
+      state.demoAttackers = [];
+      state.demoSpawnTimer = 0.6;
     }
 
     // 8. Expanding Pastel Impact Shockwaves
@@ -2910,61 +2996,63 @@
       ctx.restore();
     }
 
-    // 10c. Pulsing "YOUR PIC?" Crown Ghost Orb (shown ONLY when 0 real raiders are on stage!)
-    if (stage.total === 0 && state.phase === 'active') {
-      const ghostAng = t * 0.48 - 0.55;
-      const gx = CX + Math.cos(ghostAng) * 108;
-      const gy = CY + Math.sin(ghostAng) * 78 + Math.sin(t * 2.6) * 2.5;
-      const gr = 20;
-      const pulse = 0.65 + Math.sin(t * 4.2) * 0.25;
+    // 10c. Render Roaming Zero-Damage Demo Attackers (when 0 real raiders are on stage)
+    if (stage.total === 0 && state.phase === 'active' && state.demoAttackers.length > 0) {
+      for (let i = 0; i < state.demoAttackers.length; i += 1) {
+        const d = state.demoAttackers[i];
+        const x = d.renderX;
+        const y = d.renderY;
+        const r = d.r;
+        const fadeIn = Math.min(1, d.age / 0.55);
+        const fadeOut = Math.min(1, (d.maxLife - d.age) / 0.7);
+        const alpha = Math.max(0, Math.min(0.92, Math.min(fadeIn, fadeOut)));
 
-      ctx.save();
-      // Soft pulsing gold halo
-      ctx.beginPath();
-      ctx.arc(gx, gy, gr + 6, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(255, 224, 102, ${(0.28 * pulse).toFixed(3)})`;
-      ctx.fill();
+        ctx.save();
+        ctx.globalAlpha = alpha;
 
-      // Translucent creamy orb body
-      ctx.beginPath();
-      ctx.arc(gx, gy, gr, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
-      ctx.fill();
+        // Glossy 3D pastel orb body
+        const avGrad = ctx.createLinearGradient(x, y - r, x, y + r);
+        avGrad.addColorStop(0, d.color.top);
+        avGrad.addColorStop(1, d.color.bot);
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fillStyle = avGrad;
+        ctx.fill();
 
-      // Dashed golden ring
-      ctx.lineWidth = 2.2;
-      ctx.strokeStyle = '#f59e0b';
-      if (typeof ctx.setLineDash === 'function') {
-        ctx.setLineDash([4, 3]);
+        // Specular crescent highlight
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.38)';
+        ctx.beginPath();
+        ctx.ellipse(x - r * 0.28, y - r * 0.34, r * 0.36, r * 0.2, -0.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crisp creamy rim
+        ctx.lineWidth = 2.0;
+        ctx.strokeStyle = '#fff7eb';
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Cute initials inside orb
+        ctx.fillStyle = '#ffffff';
+        ctx.font = `700 ${Math.max(9, Math.round(r * 0.68))}px ${FONT_DISPLAY}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(d.initials, x, y + 1);
+
+        // Clean sticker name pill underneath
+        ctx.font = `800 9.5px ${FONT_UI}`;
+        const tw = ctx.measureText(d.name).width + 10;
+        drawRoundedRect(x - tw / 2, y + r + 3, tw, 13.5, 6.8);
+        ctx.fillStyle = 'rgba(18, 20, 44, 0.78)';
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.18)';
+        ctx.stroke();
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(d.name, x, y + r + 10);
+
+        ctx.restore();
       }
-      ctx.stroke();
-      if (typeof ctx.setLineDash === 'function') {
-        ctx.setLineDash([]);
-      }
-
-      // Cute "?" icon inside orb
-      ctx.fillStyle = '#b45309';
-      ctx.font = `700 17px ${FONT_DISPLAY}`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('?', gx, gy + 1);
-
-      // Floating gold crown right above
-      drawCrownIcon(gx, gy - gr - 8 + Math.sin(t * 4) * 1.5, 15);
-
-      // Rotating callout pill below orb
-      const ghostLabel = Math.floor(t / 3.0) % 2 === 0 ? 'YOUR PIC?' : 'TAP LIKES!';
-      ctx.font = `800 9.5px ${FONT_UI}`;
-      const gw = ctx.measureText(ghostLabel).width + 12;
-      drawRoundedRect(gx - gw / 2, gy + gr + 3, gw, 14, 7);
-      ctx.fillStyle = 'rgba(66, 32, 6, 0.88)';
-      ctx.fill();
-      ctx.lineWidth = 1;
-      ctx.strokeStyle = 'rgba(255, 224, 102, 0.85)';
-      ctx.stroke();
-      ctx.fillStyle = '#fef08a';
-      ctx.fillText(ghostLabel, gx, gy + gr + 10.5);
-      ctx.restore();
     }
 
     // 11. Glossy 3D Gacha-Capsule Raiders (2-Ring Auto-Scale)
