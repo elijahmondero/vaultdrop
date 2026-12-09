@@ -1408,4 +1408,39 @@ describe('VaultEngine', () => {
       .get() as { vault_code: string; run_mode: string };
     expect(betaRow).toEqual({ vault_code: 'BETA-001', run_mode: 'beta' });
   });
+
+  it('respects manual Queue Tier selections on an old 0-damage vault without Smart Auto-Scale stepping it back down', () => {
+    let nowMs = Date.parse('2026-12-06T12:00:00.000Z');
+    const { repo } = createRepo();
+    const engine = new VaultEngine(
+      repo,
+      ALL_DEFAULT_TIERS,
+      makeSettings({ activeTierId: 'likes_warmup' }),
+      { now: () => nowMs },
+    );
+    engine.hydrate();
+
+    // Vault sits idle for 20 minutes with 0 viewers
+    nowMs += 20 * 60_000;
+    engine.updateViewerCount(0, false);
+
+    // Host manually selects Galaxy Vault -> applies immediately and stays locked on Galaxy
+    engine.applyAdminCommand(makeCommand('queue_tier', { tierId: 'galaxy' }));
+    expect(engine.getOverlaySnapshot().tierId).toBe('galaxy');
+
+    // Subsequent ticks (1s, 30s, 5 minutes later) must NOT yank the host's manual pick back down
+    nowMs += 1_000;
+    engine.tick(nowMs);
+    expect(engine.getOverlaySnapshot().tierId).toBe('galaxy');
+
+    nowMs += 300_000;
+    engine.tick(nowMs);
+    expect(engine.getOverlaySnapshot().tierId).toBe('galaxy');
+
+    // Re-enabling Smart Auto-Scale unlocks automatic step-down again
+    engine.applyAdminCommand(makeCommand('queue_tier', { scalingMode: 'smart' }));
+    nowMs += 1_000;
+    engine.tick(nowMs);
+    expect(engine.getOverlaySnapshot().tierId).toBe('rose_trial');
+  });
 });

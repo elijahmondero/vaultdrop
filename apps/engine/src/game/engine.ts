@@ -71,6 +71,7 @@ type SlotState = {
   queuedTierId: string | null;
   tierScalingMode: TierScalingMode;
   scaleFloorTierId: string;
+  manualTierLocked: boolean;
   viewerCount: number | null;
   oneShotShield: boolean;
   pausedForManualStart: boolean;
@@ -453,6 +454,7 @@ export class VaultEngine extends EventEmitter {
       queuedTierId: null,
       tierScalingMode: 'smart',
       scaleFloorTierId: 'likes_warmup',
+      manualTierLocked: false,
       viewerCount: null,
       oneShotShield: false,
       pausedForManualStart: false,
@@ -1007,8 +1009,10 @@ export class VaultEngine extends EventEmitter {
     }
 
     // Hybrid Smart Auto-Scale: safely step down an untouched 0-damage active vault if idle or viewers dropped
+    // (never overrides a tier the host explicitly picked manually for the current round!)
     if (
       slot.tierScalingMode === 'smart' &&
+      !slot.manualTierLocked &&
       slot.run.status === 'active' &&
       slot.run.damageDealt === 0 &&
       slot.run.overtimeCoins === 0 &&
@@ -1100,6 +1104,9 @@ export class VaultEngine extends EventEmitter {
             throw new Error(`Invalid scalingMode: ${String(cmd.payload.scalingMode)}`);
           }
           slot.tierScalingMode = requestedMode;
+          if (requestedMode === 'smart') {
+            slot.manualTierLocked = false;
+          }
           updatedOption = true;
         } else if (typeof cmd.payload.autoEscalate === 'boolean') {
           slot.tierScalingMode = cmd.payload.autoEscalate ? 'ladder' : 'manual';
@@ -1147,8 +1154,10 @@ export class VaultEngine extends EventEmitter {
             tierId: tier.id,
             tierSnapshot: tier,
             targetHp: tier.targetHp,
+            startedAt: nowIso,
           };
           slot.queuedTierId = null;
+          slot.manualTierLocked = true;
           this.repo.saveRun(slot.run, !slot.isSimulated);
         } else {
           slot.queuedTierId = tier.id;
@@ -1640,6 +1649,7 @@ export class VaultEngine extends EventEmitter {
     slot.celebrateLeftSec = 0;
     slot.frenzyLeftSec = 0;
     slot.queuedTierId = null;
+    slot.manualTierLocked = hadQueuedTier;
     slot.pausedForManualStart = false;
     slot.activePhaseHitHistory = [];
     slot.lastTickMs = nowMs;
