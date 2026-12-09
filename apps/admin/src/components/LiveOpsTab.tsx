@@ -535,15 +535,15 @@ export function LiveOpsTab({
 
           {/* Vault Tier Queue + Adapter Switch */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-2">
+            <div className="space-y-2 min-w-0">
               <label className="block text-xs font-medium text-[#9aa3b5]">
                 Queue Next Vault Tier
               </label>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                 <select
                   value={selectedTierId}
                   onChange={(e) => setSelectedTierId(e.target.value)}
-                  className="flex-1 rounded-lg border border-[#252a38] bg-[#10131b] px-3 py-2 text-xs text-[#f3f5f9] focus:border-blue-500 focus:outline-none"
+                  className="flex-1 min-w-0 w-full rounded-lg border border-[#252a38] bg-[#10131b] px-3 py-2 text-xs text-[#f3f5f9] focus:border-blue-500 focus:outline-none truncate"
                 >
                   {availableTiers.map((tier) => {
                     const lockedInBeta =
@@ -569,7 +569,7 @@ export function LiveOpsTab({
                       `Queued tier "${selectedTierId}".`,
                     )
                   }
-                  className="rounded-lg border border-[#252a38] bg-[#191d28] hover:border-[#363e52] px-3 py-2 text-xs font-semibold text-[#f3f5f9] whitespace-nowrap cursor-pointer disabled:opacity-50"
+                  className="shrink-0 rounded-lg border border-blue-500/50 bg-blue-600/20 hover:bg-blue-600/30 px-3 py-2 text-xs font-semibold text-blue-200 whitespace-nowrap cursor-pointer disabled:opacity-50"
                 >
                   Queue Tier
                 </button>
@@ -584,7 +584,7 @@ export function LiveOpsTab({
                       'Cleared queued next tier.',
                     )
                   }
-                  className="rounded-lg border border-[#252a38] bg-[#10131b] hover:border-[#363e52] px-2.5 py-2 text-xs font-medium text-[#9aa3b5] hover:text-[#f3f5f9] whitespace-nowrap cursor-pointer disabled:opacity-50"
+                  className="shrink-0 rounded-lg border border-[#252a38] bg-[#10131b] hover:border-[#363e52] px-2.5 py-2 text-xs font-medium text-[#9aa3b5] hover:text-[#f3f5f9] whitespace-nowrap cursor-pointer disabled:opacity-50"
                   title="Clear any pending queued tier switch"
                 >
                   Clear
@@ -674,17 +674,17 @@ export function LiveOpsTab({
               </div>
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-2 min-w-0">
               <label className="block text-xs font-medium text-[#9aa3b5]">
                 TikTok Ingestion Adapter
               </label>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
                 <select
                   value={selectedAdapter}
                   onChange={(e) =>
                     setSelectedAdapter(e.target.value as AdapterMode)
                   }
-                  className="flex-1 rounded-lg border border-[#252a38] bg-[#10131b] px-3 py-2 text-xs text-[#f3f5f9] focus:border-blue-500 focus:outline-none"
+                  className="flex-1 min-w-0 w-full rounded-lg border border-[#252a38] bg-[#10131b] px-3 py-2 text-xs text-[#f3f5f9] focus:border-blue-500 focus:outline-none truncate"
                 >
                   {ADAPTER_OPTIONS.map((opt) => (
                     <option key={opt.mode} value={opt.mode}>
@@ -703,7 +703,7 @@ export function LiveOpsTab({
                       `Queued adapter switch to ${selectedAdapter}.`,
                     )
                   }
-                  className="rounded-lg border border-[#252a38] bg-[#191d28] hover:border-[#363e52] px-3 py-2 text-xs font-semibold text-[#f3f5f9] whitespace-nowrap cursor-pointer disabled:opacity-50"
+                  className="shrink-0 rounded-lg border border-[#252a38] bg-[#191d28] hover:border-[#363e52] px-3 py-2 text-xs font-semibold text-[#f3f5f9] whitespace-nowrap cursor-pointer disabled:opacity-50"
                 >
                   Switch
                 </button>
