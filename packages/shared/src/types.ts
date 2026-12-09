@@ -1,5 +1,7 @@
 export type SkinKey = 'christmas' | 'newyear' | 'cyber';
 
+export type ChatEffectKind = 'pet' | 'confetti' | 'zap' | 'dance' | 'bubbles';
+
 export type ExchangeYieldMode = 'inapp' | 'cashout_gst';
 
 export type AdapterMode = 'tiktok_connector' | 'tikfinity' | 'simulator';
@@ -331,6 +333,14 @@ export type OverlayDeltaEvent =
       type: 'cohost_state';
       data: {
         enabled: boolean;
+      };
+    }
+  | {
+      type: 'chat_effect';
+      data: {
+        effect: ChatEffectKind;
+        handle: string;
+        triggeredAt: string;
       };
     };
 

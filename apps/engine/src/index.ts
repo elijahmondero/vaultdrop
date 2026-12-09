@@ -80,22 +80,16 @@ async function main(): Promise<void> {
     config: cohostConfig,
     logger,
     emitOverlayEvent: (ev) => engine.emitExternalOverlayEvent(ev),
-    onThemeVote: (skin, handle) => {
-      try {
-        engine.applyAdminCommand({
-          id: `chat-theme-${Date.now()}`,
-          commandType: 'swap_skin',
-          payload: { skin },
-          status: 'pending',
-          createdAt: new Date().toISOString(),
-        });
-        logger.info('game', 'Applied viewer chat theme vote', { skin, handle });
-      } catch (err) {
-        logger.warn('game', 'Failed to apply chat theme vote', {
-          skin,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      }
+    onChatEffect: (effect, handle) => {
+      engine.emitExternalOverlayEvent({
+        type: 'chat_effect',
+        data: {
+          effect,
+          handle,
+          triggeredAt: new Date().toISOString(),
+        },
+      });
+      logger.info('game', 'Triggered viewer chat effect', { effect, handle });
     },
   });
 
@@ -106,7 +100,11 @@ async function main(): Promise<void> {
       pruneGiftWindow(nowMs);
       lastGiftAtIso = new Date(nowMs).toISOString();
     }
-    if (event.type !== 'cohost_speak' && event.type !== 'cohost_state') {
+    if (
+      event.type !== 'cohost_speak' &&
+      event.type !== 'cohost_state' &&
+      event.type !== 'chat_effect'
+    ) {
       cohost.handleOverlayEvent(event);
     }
   });

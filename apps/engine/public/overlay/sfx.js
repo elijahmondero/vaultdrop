@@ -93,6 +93,11 @@
     frenzy: 500,
     overtime: 500,
     win: 900,
+    pet: 260,
+    confetti: 260,
+    zap: 260,
+    dance: 260,
+    bubbles: 260,
   };
 
   // Musical MIDI -> Hz helper
@@ -636,6 +641,90 @@
             dur: i === notes.length - 1 ? 0.45 : 0.15,
             attack: 0.006,
             vol: 0.19,
+          });
+        }
+      } else if (type === 'pet') {
+        // Cozy ascending purr-chirp!
+        const notes = [72, 76, 79];
+        for (let i = 0; i < notes.length; i += 1) {
+          playTone(sfxGain, {
+            type: 'sine',
+            freq: midiToHz(notes[i]),
+            endFreq: midiToHz(notes[i] + 2),
+            start: now + i * 0.055,
+            dur: 0.14,
+            attack: 0.006,
+            vol: 0.13,
+          });
+        }
+      } else if (type === 'confetti') {
+        // Festive pop + sparkly ascending chime!
+        playTone(sfxGain, {
+          type: 'triangle',
+          freq: 220,
+          endFreq: 95,
+          start: now,
+          dur: 0.08,
+          attack: 0.003,
+          vol: 0.18,
+        });
+        const notes = [76, 79, 84, 88];
+        for (let i = 0; i < notes.length; i += 1) {
+          playTone(sfxGain, {
+            type: 'sine',
+            freq: midiToHz(notes[i]),
+            start: now + 0.04 + i * 0.04,
+            dur: 0.2,
+            attack: 0.004,
+            vol: 0.11,
+          });
+        }
+      } else if (type === 'zap') {
+        // Punchy arcade electric lightning crackle!
+        playTone(sfxGain, {
+          type: 'sawtooth',
+          freq: 980,
+          endFreq: 165,
+          start: now,
+          dur: 0.16,
+          attack: 0.003,
+          vol: 0.12,
+        });
+        playTone(sfxGain, {
+          type: 'triangle',
+          freq: 1420,
+          endFreq: 320,
+          start: now + 0.04,
+          dur: 0.14,
+          attack: 0.003,
+          vol: 0.1,
+        });
+      } else if (type === 'dance') {
+        // Bouncy 4-note kawaii boogie riff!
+        const notes = [72, 76, 79, 84];
+        for (let i = 0; i < notes.length; i += 1) {
+          playTone(sfxGain, {
+            type: 'triangle',
+            freq: midiToHz(notes[i]),
+            start: now + i * 0.075,
+            dur: 0.12,
+            attack: 0.004,
+            vol: 0.14,
+          });
+        }
+      } else if (type === 'bubbles') {
+        // Bubbly ascending pastel water-bloop cascade!
+        const notes = [67, 72, 76, 79, 84];
+        for (let i = 0; i < notes.length; i += 1) {
+          const base = midiToHz(notes[i]);
+          playTone(sfxGain, {
+            type: 'sine',
+            freq: base * 0.82,
+            endFreq: base * 1.28,
+            start: now + i * 0.055,
+            dur: 0.095,
+            attack: 0.005,
+            vol: 0.12,
           });
         }
       } else if (type === 'win') {

@@ -7,7 +7,7 @@ import { JsonlLogger } from '../../observability/logger.js';
 import {
   GeminiCohostService,
   loadCohostConfig,
-  parseChatThemeVote,
+  parseChatEffectCommand,
   pcm16ToWav,
   sanitizeForBroadcast,
   sanitizeHandle,
@@ -200,47 +200,65 @@ describe('GeminiCohostService & TikTok Safety Sanitization', () => {
     }
   });
 
-  it('supports chat theme voting (!winter/!party/!cyber), quiet-room prompts only when live, and SSRF-safe AvatarCache', async () => {
-    expect(parseChatThemeVote('!winter')).toBe('christmas');
-    expect(parseChatThemeVote('!party please')).toBe('newyear');
-    expect(parseChatThemeVote('!cyber')).toBe('cyber');
-    expect(parseChatThemeVote('hello chat')).toBeNull();
+  it('supports chat effects (!pet/!confetti/!zap/!dance/!bubbles), quiet-room prompts only when live, and SSRF-safe AvatarCache', async () => {
+    expect(parseChatEffectCommand('!pet')).toBe('pet');
+    expect(parseChatEffectCommand('!boop pip')).toBe('pet');
+    expect(parseChatEffectCommand('!confetti')).toBe('confetti');
+    expect(parseChatEffectCommand('!zap')).toBe('zap');
+    expect(parseChatEffectCommand('!dance')).toBe('dance');
+    expect(parseChatEffectCommand('!bubbles')).toBe('bubbles');
+    expect(parseChatEffectCommand('!winter')).toBeNull();
+    expect(parseChatEffectCommand('!cyber')).toBeNull();
+    expect(parseChatEffectCommand('hello chat')).toBeNull();
 
-    const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vaultdrop-cohost-vote-'));
+    const logDir = fs.mkdtempSync(path.join(os.tmpdir(), 'vaultdrop-cohost-fx-'));
     try {
       const logger = new JsonlLogger({ logDir });
       const emitted: OverlayDeltaEvent[] = [];
-      const votedSkins: string[] = [];
+      const triggeredEffects: Array<{ effect: string; handle: string }> = [];
       let nowMs = 1_700_000_000_000;
 
       const cohost = new GeminiCohostService({
         config: loadCohostConfig({ COHOST_ENABLED: 'true' }),
         logger,
         emitOverlayEvent: (ev) => emitted.push(ev),
-        onThemeVote: (skin) => votedSkins.push(skin),
+        onChatEffect: (effect, handle) => triggeredEffects.push({ effect, handle }),
         now: () => nowMs,
       });
 
-      cohost.handleChatMessage('@KiwiVibes', '!cyber');
+      cohost.handleChatMessage('@KiwiVibes', '!pet');
       await new Promise((r) => setTimeout(r, 10));
-      expect(votedSkins).toEqual(['cyber']);
-      expect(emitted).toHaveLength(1);
+      expect(triggeredEffects).toEqual([{ effect: 'pet', handle: 'KiwiVibes' }]);
+      // Chat effects fire visually with zero LLM/TTS delay or spend
+      expect(emitted).toHaveLength(0);
 
-      // Immediate second theme vote is rate-limited by 45s cooldown
-      nowMs += 10_000;
-      cohost.handleChatMessage('@OtherUser', '!winter');
-      expect(votedSkins).toEqual(['cyber']);
+      // Immediate second effect within 6s cooldown is throttled
+      nowMs += 2_000;
+      cohost.handleChatMessage('@OtherUser', '!zap');
+      expect(triggeredEffects).toHaveLength(1);
 
-      // Quiet-room prompt does NOT fire while not live
+      // After 6s cooldown another effect fires cleanly
+      nowMs += 5_000;
+      cohost.handleChatMessage('@OtherUser', '!zap');
+      expect(triggeredEffects).toEqual([
+        { effect: 'pet', handle: 'KiwiVibes' },
+        { effect: 'zap', handle: 'OtherUser' },
+      ]);
+
+      // Quiet-room prompt arms on first tick, does NOT fire while not live
+      cohost.maybePromptQuietRoom(true);
       nowMs += 100_000;
       cohost.maybePromptQuietRoom(false);
       await new Promise((r) => setTimeout(r, 10));
-      expect(emitted).toHaveLength(1);
+      expect(emitted).toHaveLength(0);
 
       // Quiet-room prompt DOES fire after 90s silence when live & overlay open
       cohost.maybePromptQuietRoom(true);
       await new Promise((r) => setTimeout(r, 10));
-      expect(emitted).toHaveLength(2);
+      expect(emitted).toHaveLength(1);
+      if (emitted[0].type === 'cohost_speak') {
+        expect(emitted[0].data.text).toContain('!pet');
+      }
 
       // AvatarCache rejects private/non-HTTPS URLs and caches valid HTTPS image bytes
       const mockFetch = vi.fn(async () =>

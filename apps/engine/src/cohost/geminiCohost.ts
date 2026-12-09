@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { OverlayDeltaEvent, SkinKey } from '@vaultdrop/shared';
+import type { ChatEffectKind, OverlayDeltaEvent } from '@vaultdrop/shared';
 import type { JsonlLogger } from '../observability/logger.js';
 
 export type CohostMood = 'happy' | 'hype' | 'shock' | 'celebrate';
@@ -16,7 +16,7 @@ export interface GeminiCohostOptions {
   config: CohostConfig;
   logger: JsonlLogger;
   emitOverlayEvent: (event: OverlayDeltaEvent) => void;
-  onThemeVote?: (skin: SkinKey, handle: string) => void;
+  onChatEffect?: (effect: ChatEffectKind, handle: string) => void;
   fetchImpl?: typeof fetch;
   now?: () => number;
 }
@@ -27,21 +27,15 @@ const PRIORITY_COOLDOWN_MS = 4_000;
 const MEMBER_JOIN_COOLDOWN_MS = 25_000;
 const GREETED_HANDLE_TTL_MS = 15 * 60_000;
 const MAX_GREETED_HANDLES = 200;
-const THEME_VOTE_COOLDOWN_MS = 45_000;
+const CHAT_EFFECT_COOLDOWN_MS = 6_000;
 const QUIET_ROOM_INTERVAL_MS = 90_000;
-
-const SKIN_LABELS: Readonly<Record<SkinKey, string>> = {
-  christmas: 'Cozy Winter',
-  newyear: 'Starlight Party',
-  cyber: 'Cyber Neon',
-};
 
 const QUIET_ROOM_PROMPTS: ReadonlyArray<{ prompt: string; fallback: string }> = [
   {
     prompt:
-      'Chat is quiet right now — invite viewers to type !winter, !party, or !cyber to change the VaultDrop arena theme with Pip in 1 fun upbeat sentence!',
+      'Chat is quiet right now — invite viewers to type !pet, !zap, !confetti, !dance, or !bubbles in chat to trigger fun live effects with Pip in 1 upbeat sentence!',
     fallback:
-      'Meow! Want a new look? Type !winter, !party, or !cyber in chat to switch the arena!',
+      'Meow! Try typing !pet, !zap, !confetti, !dance, or !bubbles in chat to trigger live effects!',
   },
   {
     prompt:
@@ -64,13 +58,16 @@ const QUIET_ROOM_PROMPTS: ReadonlyArray<{ prompt: string; fallback: string }> = 
 ];
 
 /**
- * Parse a viewer chat command for arena skin voting (`!winter`, `!party`, `!cyber`).
+ * Parse a viewer chat command for fun live arena/Pip effects
+ * (`!pet`, `!confetti`, `!zap`, `!dance`, `!bubbles`).
  */
-export function parseChatThemeVote(rawComment: string): SkinKey | null {
+export function parseChatEffectCommand(rawComment: string): ChatEffectKind | null {
   const trimmed = rawComment.trim().toLowerCase();
-  if (/^!(winter|snow|christmas)\b/.test(trimmed)) return 'christmas';
-  if (/^!(party|newyear|starlight)\b/.test(trimmed)) return 'newyear';
-  if (/^!(cyber|neon|arcade)\b/.test(trimmed)) return 'cyber';
+  if (/^!(pet|boop|pat|hug)\b/.test(trimmed)) return 'pet';
+  if (/^!(confetti|party|celebrate)\b/.test(trimmed)) return 'confetti';
+  if (/^!(zap|bolt|boom|spark)\b/.test(trimmed)) return 'zap';
+  if (/^!(dance|meow|vibe|boogie)\b/.test(trimmed)) return 'dance';
+  if (/^!(bubbles?|pop)\b/.test(trimmed)) return 'bubbles';
   return null;
 }
 
@@ -196,7 +193,7 @@ export class GeminiCohostService {
   private readonly config: CohostConfig;
   private readonly logger: JsonlLogger;
   private readonly emitOverlayEvent: (event: OverlayDeltaEvent) => void;
-  private readonly onThemeVote?: (skin: SkinKey, handle: string) => void;
+  private readonly onChatEffect?: (effect: ChatEffectKind, handle: string) => void;
   private readonly fetchImpl: typeof fetch;
   private readonly now: () => number;
 
@@ -204,7 +201,7 @@ export class GeminiCohostService {
   private inFlight = false;
   private lastSpokeAtMs = 0;
   private lastJoinGreetAtMs = 0;
-  private lastThemeVoteAtMs = 0;
+  private lastChatEffectAtMs = 0;
   private quietPromptIdx = 0;
   private readonly greetedHandles = new Map<string, number>();
   private readonly clipCache = new Map<string, Buffer>();
@@ -214,7 +211,7 @@ export class GeminiCohostService {
     this.config = { ...options.config };
     this.logger = options.logger;
     this.emitOverlayEvent = options.emitOverlayEvent;
-    this.onThemeVote = options.onThemeVote;
+    this.onChatEffect = options.onChatEffect;
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.now = options.now ?? (() => Date.now());
     this.enabled = options.config.enabled;
@@ -354,22 +351,13 @@ export class GeminiCohostService {
    * Optionally respond to a safe live TikTok chat comment when the Co-Host is idle.
    */
   handleChatMessage(rawHandle: string, rawComment: string): void {
-    const votedSkin = parseChatThemeVote(rawComment);
-    if (votedSkin) {
+    const effect = parseChatEffectCommand(rawComment);
+    if (effect) {
       const nowMs = this.now();
-      if (nowMs - this.lastThemeVoteAtMs >= THEME_VOTE_COOLDOWN_MS) {
-        this.lastThemeVoteAtMs = nowMs;
+      if (nowMs - this.lastChatEffectAtMs >= CHAT_EFFECT_COOLDOWN_MS) {
+        this.lastChatEffectAtMs = nowMs;
         const handle = sanitizeHandle(rawHandle);
-        this.onThemeVote?.(votedSkin, handle);
-        if (this.enabled) {
-          const label = SKIN_LABELS[votedSkin];
-          void this.triggerLine({
-            priority: true,
-            mood: 'hype',
-            prompt: `Viewer ${handle} just used a chat vote to switch the VaultDrop arena theme to ${label}! Celebrate ${handle}'s theme pick in 1 cute energetic sentence!`,
-            fallback: `Purr-fect pick ${handle}! Welcome to the ${label} arena!`,
-          });
-        }
+        this.onChatEffect?.(effect, handle);
       }
       return;
     }

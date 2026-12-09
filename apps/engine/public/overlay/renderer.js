@@ -216,6 +216,8 @@
     showAvatars: true,
     cohostEnabled: true,
     cohostBubble: null,
+    pipPetTime: 0,
+    pipDanceTime: 0,
     pausedForManualStart: false,
     players: new Map(),
     sortedPlayers: [],
@@ -226,6 +228,9 @@
     particles: [],
     shockwaves: [],
     floatingTexts: [],
+    zapBolts: [],
+    confetti: [],
+    bubbles: [],
     shake: 0,
     bossHitFlash: 0,
     bossSquash: 0,
@@ -769,6 +774,11 @@
         state.particles = [];
         state.shockwaves = [];
         state.floatingTexts = [];
+        state.zapBolts = [];
+        state.confetti = [];
+        state.bubbles = [];
+        state.pipPetTime = 0;
+        state.pipDanceTime = 0;
         state.spotlight = null;
         state.shake = 0;
         state.bossHitFlash = 0;
@@ -777,6 +787,12 @@
         state.playersDirty = true;
         if (msg.data && msg.data.snapshot) {
           applySnapshot(msg.data.snapshot);
+        }
+        break;
+      }
+      case 'chat_effect': {
+        if (msg.data && typeof msg.data.effect === 'string') {
+          triggerChatEffect(msg.data.effect, msg.data.handle);
         }
         break;
       }
@@ -806,6 +822,195 @@
       }
       default:
         break;
+    }
+  }
+
+  function triggerChatEffect(effect, rawHandle) {
+    const handle = cleanHandle(rawHandle);
+    const confettiColors = ['#ff5c8a', '#ffe066', '#38bdf8', '#a78bfa', '#34d399', '#fb923c'];
+
+    if (effect === 'pet') {
+      state.pipPetTime = 3.2;
+      for (let i = 0; i < 10; i += 1) {
+        if (state.particles.length >= MAX_PARTICLES) state.particles.shift();
+        state.particles.push({
+          x: 342 + (Math.random() - 0.5) * 34,
+          y: 374 + (Math.random() - 0.5) * 14,
+          vx: (Math.random() - 0.5) * 1.1,
+          vy: -(0.9 + Math.random() * 1.5),
+          r: 3.4 + Math.random() * 2.2,
+          shape: 'heart',
+          color: i % 2 === 0 ? '#ff5c8a' : '#fda4af',
+          life: 1.15,
+        });
+      }
+      if (state.floatingTexts.length >= MAX_FLOATING) state.floatingTexts.shift();
+      state.floatingTexts.push({
+        x: 320,
+        y: 350,
+        text: 'PURRR~',
+        color: '#fda4af',
+        size: 12,
+        life: 1.0,
+      });
+      if (!state.cohostBubble) {
+        state.cohostBubble = {
+          text: `Purrr~ thanks for the pets, ${handle}!`,
+          mood: 'happy',
+          timer: 2.8,
+          totalTimer: 2.8,
+        };
+      }
+      playSfx('pet');
+      return;
+    }
+
+    if (effect === 'confetti') {
+      for (let i = 0; i < 32; i += 1) {
+        if (state.confetti.length >= 45) state.confetti.shift();
+        const ang = -Math.PI * 0.85 + Math.random() * Math.PI * 0.7;
+        const spd = 2.0 + Math.random() * 3.8;
+        state.confetti.push({
+          x: 60 + Math.random() * (W - 120),
+          y: 235 + Math.random() * 65,
+          vx: Math.cos(ang) * spd + (Math.random() - 0.5) * 1.4,
+          vy: Math.sin(ang) * spd - 0.8,
+          w: 4 + Math.random() * 3.5,
+          h: 2.5 + Math.random() * 2.2,
+          phase: Math.random() * Math.PI * 2,
+          spin: 4 + Math.random() * 6,
+          color: confettiColors[i % confettiColors.length],
+          life: 1.4 + Math.random() * 0.5,
+        });
+      }
+      if (state.floatingTexts.length >= MAX_FLOATING) state.floatingTexts.shift();
+      state.floatingTexts.push({
+        x: W / 2,
+        y: 248,
+        text: `CONFETTI! ${handle}`,
+        color: '#ffe066',
+        size: 13.5,
+        life: 1.15,
+      });
+      playSfx('confetti');
+      return;
+    }
+
+    if (effect === 'zap') {
+      const startX = CX + (Math.random() - 0.5) * 90;
+      const startY = 178;
+      const pts = [{ x: startX, y: startY }];
+      const segments = 6;
+      for (let i = 1; i < segments; i += 1) {
+        const frac = i / segments;
+        pts.push({
+          x: startX + (CX - startX) * frac + (Math.random() - 0.5) * 32,
+          y: startY + (CY - startY) * frac,
+        });
+      }
+      pts.push({ x: CX, y: CY - 10 });
+      if (state.zapBolts.length >= 6) state.zapBolts.shift();
+      state.zapBolts.push({ points: pts, life: 0.6, maxLife: 0.6 });
+
+      state.bossHitFlash = Math.max(state.bossHitFlash, 0.85);
+      state.bossSquash = Math.max(state.bossSquash, 0.72);
+      state.shake = Math.max(state.shake, 5.5);
+
+      if (state.shockwaves.length >= MAX_SHOCKWAVES) state.shockwaves.shift();
+      state.shockwaves.push({
+        x: CX,
+        y: CY,
+        r: 34,
+        maxR: 98,
+        color: '#38bdf8',
+        life: 1,
+      });
+
+      for (let i = 0; i < 14; i += 1) {
+        if (state.particles.length >= MAX_PARTICLES) state.particles.shift();
+        const ang = Math.random() * Math.PI * 2;
+        const spd = 2.0 + Math.random() * 3.8;
+        state.particles.push({
+          x: CX,
+          y: CY,
+          vx: Math.cos(ang) * spd,
+          vy: Math.sin(ang) * spd - 0.5,
+          r: 2.8 + Math.random() * 2.8,
+          shape: 'star',
+          color: i % 2 === 0 ? '#7dd3fc' : '#ffe066',
+          life: 1.0,
+        });
+      }
+      if (state.floatingTexts.length >= MAX_FLOATING) state.floatingTexts.shift();
+      state.floatingTexts.push({
+        x: CX,
+        y: CY - 54,
+        text: `ZAP! ${handle}`,
+        color: '#7dd3fc',
+        size: 14,
+        life: 1.1,
+      });
+      playSfx('zap');
+      return;
+    }
+
+    if (effect === 'dance') {
+      state.pipDanceTime = 4.0;
+      for (let i = 0; i < 10; i += 1) {
+        if (state.particles.length >= MAX_PARTICLES) state.particles.shift();
+        state.particles.push({
+          x: 342 + (Math.random() - 0.5) * 42,
+          y: 374 + (Math.random() - 0.5) * 16,
+          vx: (Math.random() - 0.5) * 1.2,
+          vy: -(0.85 + Math.random() * 1.35),
+          r: 4.5 + Math.random() * 2.0,
+          shape: 'note',
+          color: confettiColors[i % confettiColors.length],
+          life: 1.35,
+        });
+      }
+      if (!state.cohostBubble) {
+        state.cohostBubble = {
+          text: `Boogie time! Pip is dancing for ${handle}!`,
+          mood: 'hype',
+          timer: 3.0,
+          totalTimer: 3.0,
+        };
+      }
+      playSfx('dance');
+      return;
+    }
+
+    if (effect === 'bubbles') {
+      const bubbleColors = [
+        'rgba(125, 211, 252, 0.55)',
+        'rgba(249, 168, 212, 0.55)',
+        'rgba(196, 181, 253, 0.55)',
+        'rgba(110, 231, 183, 0.52)',
+      ];
+      for (let i = 0; i < 18; i += 1) {
+        if (state.bubbles.length >= 24) state.bubbles.shift();
+        state.bubbles.push({
+          x: 28 + Math.random() * (W - 56),
+          y: 418 + Math.random() * 34,
+          r: 6 + Math.random() * 9.5,
+          vy: 0.9 + Math.random() * 1.25,
+          swayAmp: 0.4 + Math.random() * 0.7,
+          phase: Math.random() * Math.PI * 2,
+          tint: bubbleColors[i % bubbleColors.length],
+          life: 2.8 + Math.random() * 1.2,
+        });
+      }
+      if (state.floatingTexts.length >= MAX_FLOATING) state.floatingTexts.shift();
+      state.floatingTexts.push({
+        x: W / 2,
+        y: 252,
+        text: `BUBBLES! ${handle}`,
+        color: '#bae6fd',
+        size: 13.5,
+        life: 1.1,
+      });
+      playSfx('bubbles');
     }
   }
 
@@ -985,13 +1190,21 @@
           ? Math.abs(Math.sin(t * 14)) * 0.7
           : 0;
     const isTalking = talkLevel > 0.08;
+    const isPetted = state.pipPetTime > 0;
+    const isDancing = state.pipDanceTime > 0;
     const mood = state.cohostBubble ? state.cohostBubble.mood : 'happy';
-    const isHype = mood === 'hype' || mood === 'celebrate' || mood === 'shock';
+    const isHype = mood === 'hype' || mood === 'celebrate' || mood === 'shock' || isDancing;
 
-    const cx = 342;
+    const cx = 342 + (isDancing ? Math.sin(t * 14) * 4.5 : 0);
     const cy = 382;
     const r = 19;
-    const bounce = isTalking ? -talkLevel * 4.5 : Math.sin(t * 2.8) * 1.2;
+    const bounce = isTalking
+      ? -talkLevel * 4.5
+      : isDancing
+        ? -Math.abs(Math.sin(t * 14)) * 5.5
+        : isPetted
+          ? -Math.abs(Math.sin(t * 9)) * 3.2
+          : Math.sin(t * 2.8) * 1.2;
     const drawY = cy + bounce;
 
     // 1. Speech Bubble (takes priority cleanly beside Pip, above TikTok's bottom UI!)
@@ -1074,9 +1287,9 @@
       ctx.ellipse(cx, cy + 32, 18, 4.2, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Animated swishing kitty tail (wags faster when talking or hyped!)
-      const tailSpeed = isTalking ? 10.5 : 3.2;
-      const tailWag = Math.sin(t * tailSpeed) * (isTalking ? 5.5 : 3.2);
+      // Animated swishing kitty tail (wags faster when talking, dancing, or petted!)
+      const tailSpeed = isTalking || isDancing ? 12.0 : isPetted ? 9.5 : 3.2;
+      const tailWag = Math.sin(t * tailSpeed) * (isTalking || isDancing || isPetted ? 6.0 : 3.2);
       ctx.save();
       ctx.lineCap = 'round';
       // Tail outline
@@ -1140,8 +1353,14 @@
       ctx.arc(cx + 10, drawY + 29.8, 1.8, 0, Math.PI * 2);
       ctx.fill();
 
-      // Cute little front paws (bounce slightly when Pip talks!)
-      const pawLift = isTalking ? -talkLevel * 2.5 : 0;
+      // Cute little front paws (bounce slightly when Pip talks or dances!)
+      const pawLift = isTalking
+        ? -talkLevel * 2.5
+        : isDancing
+          ? -Math.abs(Math.sin(t * 14)) * 3.4
+          : isPetted
+            ? -1.6
+            : 0;
       ctx.fillStyle = '#fff9f2';
       ctx.strokeStyle = '#c08457';
       ctx.lineWidth = 1.4;
@@ -1220,13 +1439,13 @@
       ctx.lineTo(cx + 3, drawY - r + 7.4);
       ctx.stroke();
 
-      // Rosy strawberry cheeks
-      ctx.fillStyle = 'rgba(251, 113, 133, 0.45)';
+      // Rosy strawberry cheeks (extra bright blush when petted!)
+      ctx.fillStyle = isPetted ? 'rgba(251, 113, 133, 0.78)' : 'rgba(251, 113, 133, 0.45)';
       ctx.beginPath();
-      ctx.ellipse(cx - 10.5, drawY + 4, 3.8, 2.3, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx - 10.5, drawY + 4, isPetted ? 4.6 : 3.8, isPetted ? 2.8 : 2.3, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.beginPath();
-      ctx.ellipse(cx + 10.5, drawY + 4, 3.8, 2.3, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + 10.5, drawY + 4, isPetted ? 4.6 : 3.8, isPetted ? 2.8 : 2.3, 0, 0, Math.PI * 2);
       ctx.fill();
 
       // Cute kitty whiskers
@@ -1244,9 +1463,19 @@
       ctx.lineTo(cx + 21.5, drawY + 5.8);
       ctx.stroke();
 
-      // Big glossy kawaii anime cat eyes (blinking / starry on hype!)
+      // Big glossy kawaii anime cat eyes (blinking / happy ^ ^ on pet / starry on hype!)
       const blink = Math.sin(t * 1.45) > 0.965 && !isTalking;
-      if (isHype && state.cohostBubble) {
+      if (isPetted) {
+        ctx.strokeStyle = '#4a2511';
+        ctx.lineWidth = 2.0;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(cx - 7.2, drawY - 0.5, 3.4, Math.PI * 1.1, Math.PI * 1.9);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(cx + 7.2, drawY - 0.5, 3.4, Math.PI * 1.1, Math.PI * 1.9);
+        ctx.stroke();
+      } else if (isHype && state.cohostBubble) {
         drawSparkStar(cx - 7.2, drawY - 1.5, 4.2, '#f59e0b');
         drawSparkStar(cx + 7.2, drawY - 1.5, 4.2, '#f59e0b');
       } else if (blink) {
@@ -1405,6 +1634,25 @@
     ctx.beginPath();
     ctx.arc(-s * 0.22, -s * 0.25, s * 0.11, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+  }
+
+  function drawMusicNoteIcon(x, y, size, color) {
+    ctx.save();
+    ctx.translate(x, y);
+    const s = size;
+    ctx.fillStyle = color;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.ellipse(-s * 0.25, s * 0.35, s * 0.34, s * 0.25, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(s * 0.04, s * 0.3);
+    ctx.lineTo(s * 0.04, -s * 0.55);
+    ctx.lineTo(s * 0.52, -s * 0.32);
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -2063,6 +2311,8 @@
       state.cohostBubble.timer -= dt;
       if (state.cohostBubble.timer <= 0) state.cohostBubble = null;
     }
+    if (state.pipPetTime > 0) state.pipPetTime = Math.max(0, state.pipPetTime - dt);
+    if (state.pipDanceTime > 0) state.pipDanceTime = Math.max(0, state.pipDanceTime - dt);
 
     if (state.phase === 'overtime' && state.overtimeLeft > 0) {
       state.overtimeLeft = Math.max(0, state.overtimeLeft - dt);
@@ -2650,6 +2900,8 @@
         drawSparkStar(pt.x, pt.y, pt.r * 1.5, pt.color);
       } else if (pt.shape === 'heart') {
         drawHeartIcon(pt.x, pt.y, pt.r * 2.1, pt.color);
+      } else if (pt.shape === 'note') {
+        drawMusicNoteIcon(pt.x, pt.y, pt.r * 1.9, pt.color);
       } else {
         ctx.fillStyle = pt.color;
         ctx.beginPath();
@@ -2659,6 +2911,75 @@
       ctx.restore();
       return pt.life > 0;
     });
+
+    // 12b. Viewer Chat Effects: Bubbles, Confetti & Lightning Zaps
+    if (state.bubbles.length > 0) {
+      state.bubbles = state.bubbles.filter((b) => {
+        b.y -= b.vy * frameScale;
+        b.x += Math.sin(t * 2.6 + b.phase) * b.swayAmp * frameScale;
+        b.life -= dt;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(0.92, b.life * 0.65));
+        ctx.fillStyle = b.tint;
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.beginPath();
+        ctx.arc(b.x - b.r * 0.32, b.y - b.r * 0.32, Math.max(1.4, b.r * 0.22), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        return b.life > 0 && b.y > 165;
+      });
+    }
+
+    if (state.confetti.length > 0) {
+      state.confetti = state.confetti.filter((c) => {
+        c.x += c.vx * frameScale;
+        c.y += c.vy * frameScale;
+        c.vy += 0.08 * frameScale;
+        c.vx *= Math.pow(0.985, frameScale);
+        c.life -= dt;
+        const flutter = Math.max(0.25, Math.abs(Math.cos(t * c.spin + c.phase)));
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, c.life * 1.1));
+        ctx.fillStyle = c.color;
+        ctx.fillRect(c.x - c.w / 2, c.y - (c.h * flutter) / 2, c.w, Math.max(1.4, c.h * flutter));
+        ctx.restore();
+        return c.life > 0 && c.y < 445;
+      });
+    }
+
+    if (state.zapBolts.length > 0) {
+      state.zapBolts = state.zapBolts.filter((zb) => {
+        zb.life -= dt;
+        const alpha = Math.max(0, zb.life / zb.maxLife);
+        if (zb.points.length >= 2) {
+          ctx.save();
+          ctx.globalAlpha = alpha;
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          // Outer electric cyan glow
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 7.5;
+          ctx.beginPath();
+          ctx.moveTo(zb.points[0].x, zb.points[0].y);
+          for (let i = 1; i < zb.points.length; i += 1) {
+            ctx.lineTo(zb.points[i].x, zb.points[i].y);
+          }
+          ctx.stroke();
+          // Bright white-gold core
+          ctx.strokeStyle = '#fffbeb';
+          ctx.lineWidth = 2.6;
+          ctx.stroke();
+          ctx.restore();
+        }
+        return zb.life > 0;
+      });
+    }
 
     // 13. Bouncy Sticker-Outlined Damage Popups
     state.floatingTexts = state.floatingTexts.filter((ft) => {
