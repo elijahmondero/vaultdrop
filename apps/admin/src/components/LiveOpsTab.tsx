@@ -916,6 +916,53 @@ export function LiveOpsTab({
                 Speak
               </button>
             </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-purple-500/20">
+              <span className="text-[11px] font-medium text-[#9aa3b5] mr-1">
+                Live Screen Hooks:
+              </span>
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={() =>
+                  void dispatchCommand(
+                    'fx:burst',
+                    'cohost_control',
+                    { action: 'demo_effect', effect: 'burst' },
+                    'Fired Live Demo Burst (Zap + Confetti + Pet) — zero fake coins or API spend!',
+                  )
+                }
+                className="rounded-md border border-pink-500/45 bg-pink-500/20 hover:bg-pink-500/30 px-2.5 py-1 text-[11px] font-bold text-pink-200 cursor-pointer disabled:opacity-50"
+              >
+                ✨ Demo Burst
+              </button>
+              {(
+                [
+                  { id: 'pet', label: '🐾 !pet' },
+                  { id: 'zap', label: '⚡ !zap' },
+                  { id: 'confetti', label: '🎉 !confetti' },
+                  { id: 'dance', label: '🎵 !dance' },
+                  { id: 'bubbles', label: '🫧 !bubbles' },
+                ] as const
+              ).map((fx) => (
+                <button
+                  key={fx.id}
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={() =>
+                    void dispatchCommand(
+                      `fx:${fx.id}`,
+                      'cohost_control',
+                      { action: 'demo_effect', effect: fx.id },
+                      `Triggered live ${fx.label} effect on overlay!`,
+                    )
+                  }
+                  className="rounded-md border border-[#252a38] bg-[#10131b] hover:border-purple-400/50 hover:text-purple-200 px-2 py-1 text-[11px] font-medium text-[#9aa3b5] cursor-pointer disabled:opacity-50"
+                >
+                  {fx.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Vault Actions */}

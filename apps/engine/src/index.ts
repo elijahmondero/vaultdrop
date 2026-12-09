@@ -295,6 +295,32 @@ async function main(): Promise<void> {
       await cohost.triggerTestHype();
       return;
     }
+    if (action === 'demo_effect') {
+      const validEffects = new Set(['pet', 'confetti', 'zap', 'dance', 'bubbles']);
+      const rawEffect = typeof payload.effect === 'string' ? payload.effect : 'burst';
+      const emitFx = (effect: 'pet' | 'confetti' | 'zap' | 'dance' | 'bubbles'): void => {
+        engine.emitExternalOverlayEvent({
+          type: 'chat_effect',
+          data: {
+            effect,
+            handle: '@Pip',
+            triggeredAt: new Date().toISOString(),
+          },
+        });
+      };
+      if (rawEffect === 'burst') {
+        emitFx('zap');
+        setTimeout(() => emitFx('confetti'), 320);
+        setTimeout(() => emitFx('pet'), 680);
+        logger.info('game', 'Triggered Live Demo Burst combo');
+        return;
+      }
+      if (validEffects.has(rawEffect)) {
+        emitFx(rawEffect as 'pet' | 'confetti' | 'zap' | 'dance' | 'bubbles');
+        logger.info('game', 'Triggered Live Demo Effect', { effect: rawEffect });
+      }
+      return;
+    }
     if (action === 'say') {
       const text = typeof payload.text === 'string' ? payload.text : '';
       const mood = (
@@ -415,9 +441,14 @@ async function main(): Promise<void> {
 
     tickTimer = setInterval(() => {
       engine.tick();
+      const adapterStatus = adapters[activeMode].getStatus();
+      const lastEventMs = adapterStatus.lastEventAt ? Date.parse(adapterStatus.lastEventAt) : Number.NaN;
+      const hasRecentLiveRoomActivity =
+        !Number.isNaN(lastEventMs) && Date.now() - lastEventMs <= 15 * 60_000;
       const isLiveConnected =
         activeMode !== 'simulator' &&
-        adapters[activeMode].getStatus().state === 'connected' &&
+        adapterStatus.state === 'connected' &&
+        hasRecentLiveRoomActivity &&
         server.getClientCount() > 0;
       cohost.maybePromptQuietRoom(isLiveConnected);
     }, TICK_INTERVAL_MS);

@@ -324,12 +324,14 @@ export class TikFinityAdapter implements GiftAdapter {
     if (frame.event === 'roomUser') {
       const viewerCount = toFiniteInt(data.viewerCount, -1);
       if (viewerCount >= 0) {
+        this.lastEventAt = new Date(nowMs).toISOString();
         this.engine.updateViewerCount(viewerCount, false);
       }
       return;
     }
 
     if (frame.event === 'chat' && this.onChat) {
+      this.lastEventAt = new Date(nowMs).toISOString();
       const comment = typeof data.comment === 'string' ? data.comment.trim() : '';
       if (!comment) {
         return;
@@ -343,6 +345,7 @@ export class TikFinityAdapter implements GiftAdapter {
     }
 
     if ((frame.event === 'member' || frame.event === 'join') && this.onMemberJoin) {
+      this.lastEventAt = new Date(nowMs).toISOString();
       const rawName = data.uniqueId ?? data.nickname;
       if (typeof rawName !== 'string' || !rawName.trim()) {
         return;

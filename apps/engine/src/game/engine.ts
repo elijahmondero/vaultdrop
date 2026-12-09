@@ -451,7 +451,7 @@ export class VaultEngine extends EventEmitter {
       likes: 0,
       frenzyLeftSec: 0,
       queuedTierId: null,
-      tierScalingMode: 'manual',
+      tierScalingMode: 'smart',
       scaleFloorTierId: 'likes_warmup',
       viewerCount: null,
       oneShotShield: false,

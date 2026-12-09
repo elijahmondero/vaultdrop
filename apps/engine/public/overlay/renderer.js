@@ -218,6 +218,7 @@
     cohostBubble: null,
     pipPetTime: 0,
     pipDanceTime: 0,
+    attractTimer: 3.2,
     pausedForManualStart: false,
     players: new Map(),
     sortedPlayers: [],
@@ -2690,18 +2691,31 @@
       2.4,
     );
 
-    // 6. Friendly Crowd / Onboarding Pill + Queued Next Tier Pill
+    // 6. Friendly Crowd / Interactive Command Hook Pill + Queued Next Tier Pill
     const stage = computeStageLayout(t);
-    const pillText =
-      stage.total === 0
-        ? isLikesOnly
-          ? 'TAP SCREEN LIKES TO HIT THE VAULT!'
-          : state.safeArcadeMode
-            ? 'TAP LIKES & JOIN THE BOSS RAID!'
-            : isOneCoinOnly
-              ? 'SEND 1-COIN ROSES TO HIT THE VAULT!'
-              : 'SEND ANY GIFT TO HIT THE VAULT!'
-        : `${stage.total} RAIDERS • ${stage.onStage} ON STAGE (${Math.round(stage.crowdScale * 100)}%)`;
+    const defaultOnboardingPrompt = isLikesOnly
+      ? 'TAP LIKES TO PUT YOUR PIC IN #1!'
+      : state.safeArcadeMode
+        ? 'TAP LIKES & JOIN THE BOSS RAID!'
+        : isOneCoinOnly
+          ? 'SEND 1-COIN ROSES TO HIT THE VAULT!'
+          : 'SEND ANY GIFT TO HIT THE VAULT!';
+    let pillText;
+    if (stage.total === 0) {
+      const hookCycle = Math.floor(t / 3.8) % 3;
+      pillText =
+        hookCycle === 0
+          ? 'TRY IN CHAT: !pet • !zap • !confetti'
+          : hookCycle === 1
+            ? 'TRY IN CHAT: !dance • !bubbles'
+            : defaultOnboardingPrompt;
+    } else {
+      const activeCycle = Math.floor(t / 5.5) % 2;
+      pillText =
+        activeCycle === 0
+          ? `${stage.total} RAIDERS • ${stage.onStage} ON STAGE (${Math.round(stage.crowdScale * 100)}%)`
+          : 'CHAT FX: !pet • !zap • !confetti • !dance • !bubbles';
+    }
 
     ctx.font = `800 9.5px ${FONT_UI}`;
     const cPillW = Math.max(190, ctx.measureText(pillText).width + 24);
@@ -2763,6 +2777,58 @@
     }
     ctx.restore();
 
+    // 7b. Honest Attract Mode (when 0 real raiders): Pip tosses playful practice hearts
+    // every ~7.5s so empty rooms look lively & playable in FYP previews (zero fake HP/players!)
+    if (stage.total === 0 && state.phase === 'active') {
+      state.attractTimer -= dt;
+      if (state.attractTimer <= 0) {
+        state.attractTimer = 7.5;
+        const attractHints = ['TRY !zap!', 'TRY !pet!', 'TAP TO JOIN!', 'TRY !confetti!'];
+        const hintText = attractHints[Math.floor(t / 7) % attractHints.length];
+        if (state.projectiles.length >= MAX_PROJECTILES) {
+          state.projectiles.shift();
+        }
+        state.projectiles.push({
+          x: 332,
+          y: 374,
+          tx: CX + (Math.random() - 0.5) * 16,
+          ty: CY + (Math.random() - 0.5) * 16,
+          progress: 0,
+          speed: 0.065,
+          color: '#f472b6',
+          width: 3.4,
+          shape: 'heart',
+        });
+        state.bossSquash = Math.max(state.bossSquash, 0.35);
+        for (let i = 0; i < 6; i += 1) {
+          if (state.particles.length >= MAX_PARTICLES) state.particles.shift();
+          const ang = Math.random() * Math.PI * 2;
+          const spd = 1.1 + Math.random() * 2.1;
+          state.particles.push({
+            x: CX,
+            y: CY,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd - 0.6,
+            r: 2.6 + Math.random() * 2.0,
+            shape: i % 2 === 0 ? 'heart' : 'star',
+            color: i % 2 === 0 ? '#f472b6' : '#ffe066',
+            life: 0.95,
+          });
+        }
+        if (state.floatingTexts.length >= MAX_FLOATING) state.floatingTexts.shift();
+        state.floatingTexts.push({
+          x: CX + (Math.random() - 0.5) * 34,
+          y: CY - 46,
+          text: hintText,
+          color: '#ffe066',
+          size: 12.5,
+          life: 1.05,
+        });
+      }
+    } else {
+      state.attractTimer = 4.0;
+    }
+
     // 8. Expanding Pastel Impact Shockwaves
     state.shockwaves = state.shockwaves.filter((sw) => {
       sw.life -= dt * 2.8;
@@ -2809,6 +2875,97 @@
 
     // 10. Center Kawaii Gacha Vault Buddy
     drawBoss(CX, CY, t, hpRatio, theme, false);
+
+    // 10b. Cute Vault Buddy Mood Taunt Chip (upper-left of Vault, clear of hat & NEXT pill)
+    if (state.phase === 'active' || state.phase === 'overtime') {
+      const tauntMsg =
+        state.phase === 'overtime'
+          ? 'STEAL #1 CROWN!'
+          : state.damageDealt === 0
+            ? Math.floor(t / 4.5) % 2 === 0
+              ? "Bet u can't pop me!"
+              : 'Try !zap or !pet!'
+            : hpRatio > 0.55
+              ? 'Hehe that tickles!'
+              : hpRatio > 0.25
+                ? 'Hey stop tapping!!'
+                : "I'M ABOUT TO POP!!";
+      const tauntBob = Math.sin(t * 3.2) * 1.6;
+      ctx.save();
+      ctx.font = `800 8.5px ${FONT_UI}`;
+      const tw = Math.min(126, Math.max(82, ctx.measureText(tauntMsg).width + 16));
+      const tx = 18;
+      const ty = 264 + tauntBob;
+      const th = 19;
+      drawRoundedRect(tx, ty, tw, th, 9.5);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.fill();
+      ctx.lineWidth = 1.3;
+      ctx.strokeStyle = state.phase === 'overtime' ? '#ef4444' : theme.bossAccent;
+      ctx.stroke();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = theme.inkMain || '#2b1838';
+      ctx.fillText(tauntMsg, tx + tw / 2, ty + th / 2 + 0.5);
+      ctx.restore();
+    }
+
+    // 10c. Pulsing "YOUR PIC?" Crown Ghost Orb (shown ONLY when 0 real raiders are on stage!)
+    if (stage.total === 0 && state.phase === 'active') {
+      const ghostAng = t * 0.48 - 0.55;
+      const gx = CX + Math.cos(ghostAng) * 108;
+      const gy = CY + Math.sin(ghostAng) * 78 + Math.sin(t * 2.6) * 2.5;
+      const gr = 20;
+      const pulse = 0.65 + Math.sin(t * 4.2) * 0.25;
+
+      ctx.save();
+      // Soft pulsing gold halo
+      ctx.beginPath();
+      ctx.arc(gx, gy, gr + 6, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 224, 102, ${(0.28 * pulse).toFixed(3)})`;
+      ctx.fill();
+
+      // Translucent creamy orb body
+      ctx.beginPath();
+      ctx.arc(gx, gy, gr, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.fill();
+
+      // Dashed golden ring
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = '#f59e0b';
+      if (typeof ctx.setLineDash === 'function') {
+        ctx.setLineDash([4, 3]);
+      }
+      ctx.stroke();
+      if (typeof ctx.setLineDash === 'function') {
+        ctx.setLineDash([]);
+      }
+
+      // Cute "?" icon inside orb
+      ctx.fillStyle = '#b45309';
+      ctx.font = `700 17px ${FONT_DISPLAY}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('?', gx, gy + 1);
+
+      // Floating gold crown right above
+      drawCrownIcon(gx, gy - gr - 8 + Math.sin(t * 4) * 1.5, 15);
+
+      // Rotating callout pill below orb
+      const ghostLabel = Math.floor(t / 3.0) % 2 === 0 ? 'YOUR PIC?' : 'TAP LIKES!';
+      ctx.font = `800 9.5px ${FONT_UI}`;
+      const gw = ctx.measureText(ghostLabel).width + 12;
+      drawRoundedRect(gx - gw / 2, gy + gr + 3, gw, 14, 7);
+      ctx.fillStyle = 'rgba(66, 32, 6, 0.88)';
+      ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(255, 224, 102, 0.85)';
+      ctx.stroke();
+      ctx.fillStyle = '#fef08a';
+      ctx.fillText(ghostLabel, gx, gy + gr + 10.5);
+      ctx.restore();
+    }
 
     // 11. Glossy 3D Gacha-Capsule Raiders (2-Ring Auto-Scale)
     const drawOrder = [...stage.positioned].sort((a, b) => (a.ring === 'outer' ? -1 : 1));
