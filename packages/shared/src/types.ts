@@ -342,6 +342,14 @@ export type OverlayDeltaEvent =
         handle: string;
         triggeredAt: string;
       };
+    }
+  | {
+      type: 'chat_message';
+      data: {
+        handle: string;
+        text: string;
+        receivedAt: string;
+      };
     };
 
 export interface VaultEconomics {

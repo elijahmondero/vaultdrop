@@ -34,7 +34,9 @@
 
   const mutedAll = parseBoolParam('mute', false);
   let sfxEnabled = !mutedAll && parseBoolParam('sfx', true);
-  let bgmEnabled = !mutedAll && parseBoolParam('bgm', true);
+  // Off by default so the 2-bar procedural loop never trips TikTok's "looping video" detector;
+  // pass ?bgm=1 if you explicitly want the built-in procedural loop enabled.
+  let bgmEnabled = !mutedAll && parseBoolParam('bgm', false);
   const masterVol = parseVolumeParam('vol', 0.65);
   const bgmBaseVol = parseVolumeParam('bgmVol', 0.36);
   const sfxBaseVol = parseVolumeParam('sfxVol', 0.78);

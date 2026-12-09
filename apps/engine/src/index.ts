@@ -103,7 +103,8 @@ async function main(): Promise<void> {
     if (
       event.type !== 'cohost_speak' &&
       event.type !== 'cohost_state' &&
-      event.type !== 'chat_effect'
+      event.type !== 'chat_effect' &&
+      event.type !== 'chat_message'
     ) {
       cohost.handleOverlayEvent(event);
     }

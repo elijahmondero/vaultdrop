@@ -260,6 +260,17 @@ describe('GeminiCohostService & TikTok Safety Sanitization', () => {
         expect(emitted[0].data.text).toContain('!pet');
       }
 
+      // Safe viewer chat emits sanitized chat_message for live overlay feed; troll handles are suppressed
+      cohost.handleChatMessage('@paypal_jackpot', 'visit https://scam.com');
+      expect(emitted.filter((e) => e.type === 'chat_message')).toHaveLength(0);
+      cohost.handleChatMessage('@KiwiVibes', 'yo this vault is awesome');
+      const chatEvents = emitted.filter((e) => e.type === 'chat_message');
+      expect(chatEvents).toHaveLength(1);
+      if (chatEvents[0].type === 'chat_message') {
+        expect(chatEvents[0].data.handle).toBe('@KiwiVibes');
+        expect(chatEvents[0].data.text).toBe('yo this vault is awesome');
+      }
+
       // AvatarCache rejects private/non-HTTPS URLs and caches valid HTTPS image bytes
       const mockFetch = vi.fn(async () =>
         new Response(Buffer.from([0xff, 0xd8, 0xff, 0xd9]), {

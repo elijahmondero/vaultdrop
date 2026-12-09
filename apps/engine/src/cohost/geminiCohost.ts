@@ -362,18 +362,29 @@ export class GeminiCohostService {
       return;
     }
 
+    const nowMs = this.now();
+    const comment = sanitizeForBroadcast(rawComment, 80);
+    const handle = sanitizeHandle(rawHandle);
+    if (comment && comment.length >= 2 && handle !== 'a superstar raider') {
+      this.emitOverlayEvent({
+        type: 'chat_message',
+        data: {
+          handle: `@${handle}`,
+          text: comment.slice(0, 68),
+          receivedAt: new Date(nowMs).toISOString(),
+        },
+      });
+    }
+
     if (!this.enabled) {
       return;
     }
-    const nowMs = this.now();
     if (this.inFlight || nowMs - this.lastSpokeAtMs < NORMAL_COOLDOWN_MS) {
       return;
     }
-    const comment = sanitizeForBroadcast(rawComment, 80);
     if (!comment || comment.length < 3) {
       return;
     }
-    const handle = sanitizeHandle(rawHandle);
     void this.triggerLine({
       priority: false,
       mood: 'happy',

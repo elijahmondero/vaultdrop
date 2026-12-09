@@ -221,6 +221,7 @@
     demoAttackers: [],
     demoSpawnTimer: 0.4,
     demoHintTimer: 5.0,
+    liveChat: [],
     pausedForManualStart: false,
     players: new Map(),
     sortedPlayers: [],
@@ -796,6 +797,19 @@
       case 'chat_effect': {
         if (msg.data && typeof msg.data.effect === 'string') {
           triggerChatEffect(msg.data.effect, msg.data.handle);
+        }
+        break;
+      }
+      case 'chat_message': {
+        if (msg.data && typeof msg.data.text === 'string' && msg.data.text.trim()) {
+          state.liveChat.push({
+            handle: cleanHandle(msg.data.handle),
+            text: msg.data.text.trim().slice(0, 68),
+            timer: 24.0,
+          });
+          while (state.liveChat.length > 2) {
+            state.liveChat.shift();
+          }
         }
         break;
       }
@@ -2316,6 +2330,12 @@
     }
     if (state.pipPetTime > 0) state.pipPetTime = Math.max(0, state.pipPetTime - dt);
     if (state.pipDanceTime > 0) state.pipDanceTime = Math.max(0, state.pipDanceTime - dt);
+    if (state.liveChat.length > 0) {
+      state.liveChat = state.liveChat.filter((entry) => {
+        entry.timer -= dt;
+        return entry.timer > 0;
+      });
+    }
 
     if (state.phase === 'overtime' && state.overtimeLeft > 0) {
       state.overtimeLeft = Math.max(0, state.overtimeLeft - dt);
@@ -2345,6 +2365,27 @@
 
     ctx.fillStyle = cachedBg.b2;
     ctx.fillRect(140, 325, 240, 340);
+
+    // 1b. Slowly shifting real-time sky mood (6-min continuous drift so frames never repeat as a loop)
+    {
+      const moodPhase = ((Date.now() / 1000) % 360) / 360;
+      const moodAngle = moodPhase * Math.PI * 2;
+      const rTint = Math.round(215 + Math.sin(moodAngle) * 35);
+      const gTint = Math.round(190 + Math.sin(moodAngle + 2.1) * 40);
+      const bTint = Math.round(230 + Math.sin(moodAngle + 4.2) * 25);
+      ctx.save();
+      ctx.fillStyle = `rgba(${rTint}, ${gTint}, ${bTint}, 0.12)`;
+      ctx.fillRect(0, 0, W, H);
+      // Two gently drifting pastel sky clouds/aurora wisps
+      const cloud1X = ((Date.now() * 0.006) % (W + 140)) - 70;
+      const cloud2X = W + 70 - ((Date.now() * 0.0045) % (W + 140));
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.20)';
+      ctx.beginPath();
+      ctx.ellipse(cloud1X, 246 + Math.sin(t * 0.35) * 8, 64, 18, 0, 0, Math.PI * 2);
+      ctx.ellipse(cloud2X, 468 + Math.cos(t * 0.28) * 10, 74, 20, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
 
     // Theme-specific cute backdrop scenery
     if (state.skin === 'christmas') {
@@ -2997,6 +3038,39 @@
       ctx.restore();
     }
 
+    // 10b-right. Live Real-Time Ticking Clock Pill (proves live broadcast vs pre-recorded loop!)
+    {
+      const nowDate = new Date();
+      const pad2 = (n) => (n < 10 ? `0${n}` : `${n}`);
+      const h24 = nowDate.getHours();
+      const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+      const ampm = h24 >= 12 ? 'PM' : 'AM';
+      const clockText = `${h12}:${pad2(nowDate.getMinutes())}:${pad2(nowDate.getSeconds())} ${ampm}`;
+      const dotAlpha = (0.55 + Math.sin(t * 4.5) * 0.45).toFixed(2);
+      ctx.save();
+      ctx.font = `800 8.5px ${FONT_UI}`;
+      const cw = Math.max(96, ctx.measureText(`LIVE ${clockText}`).width + 22);
+      const cxPill = W - 18 - cw;
+      const cyPill = 264;
+      const chPill = 19;
+      drawRoundedRect(cxPill, cyPill, cw, chPill, 9.5);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.90)';
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = 'rgba(244, 63, 94, 0.45)';
+      ctx.stroke();
+      // Pulsing LIVE dot
+      ctx.fillStyle = `rgba(239, 68, 68, ${dotAlpha})`;
+      ctx.beginPath();
+      ctx.arc(cxPill + 9.5, cyPill + chPill / 2, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#9f1239';
+      ctx.fillText(`LIVE ${clockText}`, cxPill + 16.5, cyPill + chPill / 2 + 0.5);
+      ctx.restore();
+    }
+
     // 10c. Render Roaming Zero-Damage Demo Attackers (when 0 real raiders are on stage)
     if (stage.total === 0 && state.phase === 'active' && state.demoAttackers.length > 0) {
       for (let i = 0; i < state.demoAttackers.length; i += 1) {
@@ -3273,6 +3347,42 @@
       ctx.font = `700 10px ${FONT_UI}`;
       ctx.fillStyle = theme.inkSub || '#573c66';
       ctx.fillText(state.spotlight.sub, spX + 42, spY + 33);
+    }
+
+    // 14a. Sanitized Live Viewer Chat Card (shown beside Pip when neither Pip's bubble nor Spotlight is active)
+    if (
+      state.liveChat.length > 0 &&
+      !state.spotlight &&
+      !(state.cohostEnabled && state.cohostBubble)
+    ) {
+      const latestChat = state.liveChat[state.liveChat.length - 1];
+      const chX = 16;
+      const chY = 376;
+      const chW = state.cohostEnabled ? 284 : W - 32;
+      const chH = 46;
+      ctx.save();
+      drawRoundedRect(chX, chY + 2, chW, chH, 15);
+      ctx.fillStyle = 'rgba(43, 24, 56, 0.12)';
+      ctx.fill();
+      drawRoundedRect(chX, chY, chW, chH, 15);
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+      ctx.fill();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = '#38bdf8';
+      ctx.stroke();
+
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.font = `800 9.5px ${FONT_UI}`;
+      ctx.fillStyle = '#0369a1';
+      ctx.fillText(`LIVE CHAT • ${latestChat.handle}`, chX + 12, chY + 14.5);
+
+      ctx.font = `700 10.5px ${FONT_UI}`;
+      ctx.fillStyle = theme.inkMain || '#2b1838';
+      const msgLine =
+        latestChat.text.length > 42 ? `${latestChat.text.slice(0, 41)}…` : latestChat.text;
+      ctx.fillText(msgLine, chX + 12, chY + 31.5);
+      ctx.restore();
     }
 
     // 14b. Built-in Kawaii PNGTuber Cat Co-Host ("Pip") + Speech Bubble
